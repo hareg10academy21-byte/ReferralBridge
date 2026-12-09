@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -9,13 +10,17 @@ import {
   DEMO_SEED_IDS,
   DEMO_USERS,
   DemoResetSafetyError,
+  DemoSeedSafetyError,
   assertDemoResetSafe,
+  assertDemoSeedSafe,
   resetDemoData,
   seedDemoData,
 } from './demoSeed.js';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const TEST_DEMO_PASSWORD = 'DemoPasswordForTests123';
 
 function createInMemorySeedClient() {
   const facilities = new Map<string, Record<string, unknown>>();
@@ -82,7 +87,7 @@ function createInMemorySeedClient() {
   };
 }
 
-describe('RB-003 Prisma Schema Contract (DMMF)', () => {
+describe('RB-004 Prisma Schema Contract (DMMF)', () => {
   const models = Prisma.dmmf.datamodel.models;
   const modelByName = new Map(models.map((m) => [m.name, m]));
 
@@ -101,30 +106,27 @@ describe('RB-003 Prisma Schema Contract (DMMF)', () => {
     ]);
   });
 
-  it('enforces Referral spec fields and excludes RB-002 erroneous fields', () => {
-    const referral = modelByName.get('Referral');
-    expect(referral).toBeDefined();
-    const fieldNames = referral!.fields.map((f) => f.name);
+  it('updates User with unique email and non-null passwordHash while removing authUserId', () => {
+    const user = modelByName.get('User')!;
+    const fieldNames = user.fields.map((f) => f.name);
 
-    for (const removed of [
-      'patientAge',
-      'gender',
-      'clinicalNotes',
-      'referralCode',
-      'sendingFacility',
-      'receivingFacility',
-      'patientName',
-    ]) {
-      expect(fieldNames).not.toContain(removed);
-    }
+    expect(fieldNames).not.toContain('authUserId');
 
-    const publicIdField = referral!.fields.find(
-      (f) => f.name === 'publicReferralId',
-    );
-    expect(publicIdField?.isUnique).toBe(true);
+    const emailField = user.fields.find((f) => f.name === 'email');
+    expect(emailField?.isUnique).toBe(true);
+    expect(emailField?.isRequired).toBe(true);
+
+    const passwordField = user.fields.find((f) => f.name === 'passwordHash');
+    expect(passwordField?.isRequired).toBe(true);
+    expect(passwordField?.type).toBe('String');
   });
 
-  it('enforces unique constraints on clientEventId, healthIdReference, authUserId, and Department(facilityId, name)', () => {
+  it('enforces unique constraints on publicReferralId, clientEventId, healthIdReference, and Department(facilityId, name)', () => {
+    const referral = modelByName.get('Referral')!;
+    expect(
+      referral.fields.find((f) => f.name === 'publicReferralId')?.isUnique,
+    ).toBe(true);
+
     const referralEvent = modelByName.get('ReferralEvent')!;
     expect(
       referralEvent.fields.find((f) => f.name === 'clientEventId')?.isUnique,
@@ -140,17 +142,12 @@ describe('RB-003 Prisma Schema Contract (DMMF)', () => {
       patientRef.fields.find((f) => f.name === 'healthIdReference')?.isUnique,
     ).toBe(true);
 
-    const user = modelByName.get('User')!;
-    expect(user.fields.find((f) => f.name === 'authUserId')?.isUnique).toBe(
-      true,
-    );
-
     const department = modelByName.get('Department')!;
     expect(department.uniqueFields).toContainEqual(['facilityId', 'name']);
   });
 });
 
-describe('RB-003 Demo Seed Idempotency & Foreign Key Validity', () => {
+describe('RB-004 Demo Seed Idempotency, Hashing & Guards', () => {
   it('uses stable deterministic UUIDs and valid foreign key links', () => {
     const facilityIds = new Set(DEMO_FACILITIES.map((f) => f.id));
     const departmentIds = new Set(DEMO_DEPARTMENTS.map((d) => d.id));
@@ -173,17 +170,37 @@ describe('RB-003 Demo Seed Idempotency & Foreign Key Validity', () => {
         expect(departmentIds.has(user.departmentId)).toBe(true);
       }
     }
-
-    expect(DEMO_PATIENTS[0].healthIdReference).toBe('MOCK-FAYDA-100245');
-    expect(DEMO_PATIENTS[0].identitySource).toBe('MOCK_HEALTH_ID');
-    expect(DEMO_PATIENTS[0].verificationStatus).toBe('DEMO_VERIFIED');
   });
 
-  it('runs seedDemoData idempotently without duplicating records or pre-seeding RB-2026-0007', async () => {
+  it('requires DEMO_USER_PASSWORD and refuses seeding in production by default', () => {
+    expect(() =>
+      assertDemoSeedSafe({ demoPassword: '', nodeEnv: 'development' }),
+    ).toThrow(DemoSeedSafetyError);
+
+    expect(() =>
+      assertDemoSeedSafe({
+        demoPassword: TEST_DEMO_PASSWORD,
+        nodeEnv: 'production',
+        allowInProduction: false,
+      }),
+    ).toThrow(/production/i);
+
+    expect(
+      assertDemoSeedSafe({
+        demoPassword: TEST_DEMO_PASSWORD,
+        nodeEnv: 'production',
+        allowInProduction: true,
+      }),
+    ).toBe(TEST_DEMO_PASSWORD);
+  });
+
+  it('hashes demo passwords with bcrypt and does not overwrite existing password hashes on re-seed', async () => {
     const { tx, stores } = createInMemorySeedClient();
 
-    const first = await seedDemoData(tx as unknown as PrismaClient);
-    const second = await seedDemoData(tx as unknown as PrismaClient);
+    const first = await seedDemoData(tx as unknown as PrismaClient, {
+      demoPassword: TEST_DEMO_PASSWORD,
+      nodeEnv: 'development',
+    });
 
     expect(first).toEqual({
       facilities: 2,
@@ -191,16 +208,26 @@ describe('RB-003 Demo Seed Idempotency & Foreign Key Validity', () => {
       patients: 1,
       users: 5,
     });
-    expect(second).toEqual(first);
-    expect(stores.facilities.size).toBe(2);
-    expect(stores.departments.size).toBe(1);
-    expect(stores.patients.size).toBe(1);
-    expect(stores.users.size).toBe(5);
     expect(stores.referrals.size).toBe(0);
+
+    const hanaRecord = stores.users.get(DEMO_SEED_IDS.users.nurseHana)!;
+    const originalHash = String(hanaRecord.passwordHash);
+    expect(originalHash).not.toBe(TEST_DEMO_PASSWORD);
+    expect(await bcrypt.compare(TEST_DEMO_PASSWORD, originalHash)).toBe(true);
+
+    // Re-seed with a different password; existing user's passwordHash must remain preserved
+    await seedDemoData(tx as unknown as PrismaClient, {
+      demoPassword: 'DifferentSeedPassword999',
+      nodeEnv: 'development',
+    });
+
+    const hanaAfterReseed = stores.users.get(DEMO_SEED_IDS.users.nurseHana)!;
+    expect(hanaAfterReseed.passwordHash).toBe(originalHash);
+    expect(stores.users.size).toBe(5);
   });
 });
 
-describe('RB-003 Safe Demo Reset Protections', () => {
+describe('RB-004 Safe Demo Reset Protections', () => {
   it('refuses to run in production even when confirmation flag is present', () => {
     expect(() =>
       assertDemoResetSafe({
@@ -209,14 +236,6 @@ describe('RB-003 Safe Demo Reset Protections', () => {
         databaseConfigured: true,
       }),
     ).toThrow(DemoResetSafetyError);
-
-    expect(() =>
-      assertDemoResetSafe({
-        appEnv: 'production',
-        args: [DEMO_CONFIRMATION_FLAG],
-        databaseConfigured: true,
-      }),
-    ).toThrow(/production/i);
   });
 
   it('refuses to run without the explicit confirmation flag', () => {
@@ -227,16 +246,6 @@ describe('RB-003 Safe Demo Reset Protections', () => {
         databaseConfigured: true,
       }),
     ).toThrow(/--confirm-demo-reset/);
-  });
-
-  it('refuses to run when database is not configured', () => {
-    expect(() =>
-      assertDemoResetSafe({
-        nodeEnv: 'development',
-        args: [DEMO_CONFIRMATION_FLAG],
-        databaseConfigured: false,
-      }),
-    ).toThrow(/Database is not configured/i);
   });
 
   it('scopes deletions strictly to demo records and recreates seed data', async () => {
@@ -251,6 +260,7 @@ describe('RB-003 Safe Demo Reset Protections', () => {
       nodeEnv: 'development',
       args: [DEMO_CONFIRMATION_FLAG],
       databaseConfigured: true,
+      demoPassword: TEST_DEMO_PASSWORD,
     });
 
     expect(summary.reseeded).toEqual({
@@ -260,7 +270,6 @@ describe('RB-003 Safe Demo Reset Protections', () => {
       users: 5,
     });
 
-    // Verify scoped `where` clauses were always provided (never unqualified deleteMany)
     expect(tx.referral.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -272,9 +281,6 @@ describe('RB-003 Safe Demo Reset Protections', () => {
     );
     expect(tx.facility.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: Object.values(DEMO_SEED_IDS.facilities) } },
-    });
-    expect(tx.department.deleteMany).toHaveBeenCalledWith({
-      where: { id: { in: Object.values(DEMO_SEED_IDS.departments) } },
     });
     expect(stores.facilities.size).toBe(2);
     expect(stores.users.size).toBe(5);

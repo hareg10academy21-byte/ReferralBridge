@@ -1,8 +1,9 @@
+import bcrypt from 'bcryptjs';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import type { Role } from '@referralbridge/shared';
+import { normalizeEmail, type Role } from '@referralbridge/shared';
 
 /**
- * Stable deterministic UUIDs for RB-003 demo entities.
+ * Stable deterministic UUIDs for RB-003 / RB-004 demo entities.
  * Kept strictly synthetic for demonstration purposes.
  */
 export const DEMO_SEED_IDS = {
@@ -23,17 +24,11 @@ export const DEMO_SEED_IDS = {
     managerMeron: '40000000-0000-4000-8000-000000000004',
     demoPatientA: '40000000-0000-4000-8000-000000000005',
   },
-  authUsers: {
-    nurseHana: '50000000-0000-4000-8000-000000000001',
-    receptionDawit: '50000000-0000-4000-8000-000000000002',
-    labSelam: '50000000-0000-4000-8000-000000000003',
-    managerMeron: '50000000-0000-4000-8000-000000000004',
-    demoPatientA: '50000000-0000-4000-8000-000000000005',
-  },
 } as const;
 
 export const DEMO_CONFIRMATION_FLAG = '--confirm-demo-reset' as const;
 export const DEMO_RESERVED_PUBLIC_REFERRAL_ID = 'RB-2026-0007' as const;
+const DEMO_BCRYPT_ROUNDS = 10;
 
 export const DEMO_FACILITIES = [
   {
@@ -77,7 +72,7 @@ export const DEMO_PATIENTS = [
 
 export const DEMO_USERS: ReadonlyArray<{
   id: string;
-  authUserId: string;
+  email: string;
   facilityId: string | null;
   departmentId: string | null;
   fullName: string;
@@ -86,7 +81,7 @@ export const DEMO_USERS: ReadonlyArray<{
 }> = [
   {
     id: DEMO_SEED_IDS.users.nurseHana,
-    authUserId: DEMO_SEED_IDS.authUsers.nurseHana,
+    email: 'hana.sender@demo.referralbridge.local',
     facilityId: DEMO_SEED_IDS.facilities.bahirDemoHealthCenter,
     departmentId: null,
     fullName: 'Nurse Hana',
@@ -95,7 +90,7 @@ export const DEMO_USERS: ReadonlyArray<{
   },
   {
     id: DEMO_SEED_IDS.users.receptionDawit,
-    authUserId: DEMO_SEED_IDS.authUsers.receptionDawit,
+    email: 'dawit.desk@demo.referralbridge.local',
     facilityId: DEMO_SEED_IDS.facilities.demoReferralHospital,
     departmentId: null,
     fullName: 'Reception Dawit',
@@ -104,7 +99,7 @@ export const DEMO_USERS: ReadonlyArray<{
   },
   {
     id: DEMO_SEED_IDS.users.labSelam,
-    authUserId: DEMO_SEED_IDS.authUsers.labSelam,
+    email: 'selam.lab@demo.referralbridge.local',
     facilityId: DEMO_SEED_IDS.facilities.demoReferralHospital,
     departmentId: DEMO_SEED_IDS.departments.demoLaboratory,
     fullName: 'Lab Selam',
@@ -113,7 +108,7 @@ export const DEMO_USERS: ReadonlyArray<{
   },
   {
     id: DEMO_SEED_IDS.users.managerMeron,
-    authUserId: DEMO_SEED_IDS.authUsers.managerMeron,
+    email: 'meron.manager@demo.referralbridge.local',
     facilityId: DEMO_SEED_IDS.facilities.demoReferralHospital,
     departmentId: null,
     fullName: 'Manager Meron',
@@ -122,7 +117,7 @@ export const DEMO_USERS: ReadonlyArray<{
   },
   {
     id: DEMO_SEED_IDS.users.demoPatientA,
-    authUserId: DEMO_SEED_IDS.authUsers.demoPatientA,
+    email: 'patient.a@demo.referralbridge.local',
     facilityId: null,
     departmentId: null,
     fullName: 'Demo Patient A',
@@ -140,14 +135,80 @@ export interface SeedSummary {
   users: number;
 }
 
+export interface SeedDemoOptions {
+  demoPassword?: string;
+  nodeEnv?: string;
+  appEnv?: string;
+  vercelEnv?: string;
+  allowInProduction?: boolean;
+}
+
+export class DemoSeedSafetyError extends Error {
+  public readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'DemoSeedSafetyError';
+    this.code = code;
+  }
+}
+
+export function assertDemoSeedSafe(options: SeedDemoOptions = {}): string {
+  const envs = [
+    options.nodeEnv ?? process.env.NODE_ENV,
+    options.appEnv ?? process.env.APP_ENV,
+    options.vercelEnv ?? process.env.VERCEL_ENV,
+  ]
+    .filter((v): v is string => Boolean(v))
+    .map((v) => v.trim().toLowerCase());
+
+  const allowInProduction =
+    options.allowInProduction ??
+    process.env.ALLOW_DEMO_SEED_IN_PRODUCTION === 'true';
+
+  if (envs.includes('production') && !allowInProduction) {
+    throw new DemoSeedSafetyError(
+      'SEED_REFUSED_IN_PRODUCTION',
+      'Demo seeding is prevented in production unless ALLOW_DEMO_SEED_IN_PRODUCTION=true is explicitly set.',
+    );
+  }
+
+  const password = (
+    options.demoPassword ??
+    process.env.DEMO_USER_PASSWORD ??
+    ''
+  ).trim();
+
+  if (password.length < 8) {
+    throw new DemoSeedSafetyError(
+      'DEMO_PASSWORD_REQUIRED',
+      'DEMO_USER_PASSWORD must be set (at least 8 characters) to seed demo accounts.',
+    );
+  }
+
+  return password;
+}
+
 /**
- * Idempotently seeds all deterministic RB-003 demo facilities, departments,
+ * Idempotently seeds all deterministic demo facilities, departments,
  * mock patient references, and users using Prisma upserts.
  *
- * Intentionally does NOT seed referral `RB-2026-0007` because the specification
- * conflicts on whether it is pre-seeded or created during the live demo.
+ * Password hashes are created from DEMO_USER_PASSWORD via bcryptjs ONLY when
+ * creating a user record; existing demo users keep their current passwordHash
+ * so re-seeding never silently overwrites passwords.
+ *
+ * Intentionally does NOT seed referral `RB-2026-0007`.
  */
-export async function seedDemoData(db: SeedDbClient): Promise<SeedSummary> {
+export async function seedDemoData(
+  db: SeedDbClient,
+  options: SeedDemoOptions = {},
+): Promise<SeedSummary> {
+  const demoPassword = assertDemoSeedSafe(options);
+  const initialPasswordHash = await bcrypt.hash(
+    demoPassword,
+    DEMO_BCRYPT_ROUNDS,
+  );
+
   for (const facility of DEMO_FACILITIES) {
     await db.facility.upsert({
       where: { id: facility.id },
@@ -190,17 +251,27 @@ export async function seedDemoData(db: SeedDbClient): Promise<SeedSummary> {
   }
 
   for (const user of DEMO_USERS) {
+    const normalizedEmail = normalizeEmail(user.email);
     await db.user.upsert({
       where: { id: user.id },
       update: {
-        authUserId: user.authUserId,
+        email: normalizedEmail,
         facilityId: user.facilityId,
         departmentId: user.departmentId,
         fullName: user.fullName,
         role: user.role,
         active: user.active,
       },
-      create: { ...user },
+      create: {
+        id: user.id,
+        email: normalizedEmail,
+        passwordHash: initialPasswordHash,
+        facilityId: user.facilityId,
+        departmentId: user.departmentId,
+        fullName: user.fullName,
+        role: user.role,
+        active: user.active,
+      },
     });
   }
 
@@ -219,6 +290,7 @@ export interface ResetSafetyOptions {
   args?: readonly string[];
   confirmFlagPresent?: boolean;
   databaseConfigured?: boolean;
+  demoPassword?: string;
 }
 
 export class DemoResetSafetyError extends Error {
@@ -293,11 +365,18 @@ export async function resetDemoData(
 ): Promise<ResetSummary> {
   assertDemoResetSafe(safetyOptions);
 
+  const demoPassword = assertDemoSeedSafe({
+    demoPassword: safetyOptions.demoPassword,
+    nodeEnv: safetyOptions.nodeEnv,
+    appEnv: safetyOptions.appEnv,
+    vercelEnv: safetyOptions.vercelEnv,
+  });
+
   const demoFacilityIds = Object.values(DEMO_SEED_IDS.facilities);
   const demoDepartmentIds = Object.values(DEMO_SEED_IDS.departments);
   const demoPatientIds = Object.values(DEMO_SEED_IDS.patients);
   const demoUserIds = Object.values(DEMO_SEED_IDS.users);
-  const demoAuthUserIds = Object.values(DEMO_SEED_IDS.authUsers);
+  const demoUserEmails = DEMO_USERS.map((u) => normalizeEmail(u.email));
 
   return prisma.$transaction(async (tx) => {
     const demoReferrals = await tx.referral.findMany({
@@ -378,10 +457,7 @@ export async function resetDemoData(
 
     const userResult = await tx.user.deleteMany({
       where: {
-        OR: [
-          { id: { in: demoUserIds } },
-          { authUserId: { in: demoAuthUserIds } },
-        ],
+        OR: [{ id: { in: demoUserIds } }, { email: { in: demoUserEmails } }],
       },
     });
 
@@ -406,7 +482,12 @@ export async function resetDemoData(
       },
     });
 
-    const reseeded = await seedDemoData(tx);
+    const reseeded = await seedDemoData(tx, {
+      demoPassword,
+      nodeEnv: safetyOptions.nodeEnv,
+      appEnv: safetyOptions.appEnv,
+      vercelEnv: safetyOptions.vercelEnv,
+    });
 
     return {
       deleted: {
