@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum ReferralStatus {
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+  CLARIFICATION_REQUESTED
+  ARRIVED
+  IN_PROGRESS
+  FEEDBACK_SENT
+  COMPLETED
+}
+
+enum UrgencyLevel {
+  ROUTINE
+  URGENT
+  EMERGENCY
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum DemoRole {
+  HEALTH_WORKER
+  HOSPITAL_DESK
+  LAB_STAFF
+}
+
+model Referral {
+  id                String          @id @default(cuid())
+  referralCode      String          @unique
+  patientName       String
+  patientAge        Int?
+  gender            Gender?
+  referralReason    String
+  requestedService  String
+  urgency           UrgencyLevel
+  sendingFacility   String
+  receivingFacility String
+  clinicalNotes     String?
+  status            ReferralStatus  @default(SUBMITTED)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  events            ReferralEvent[]
+
+  @@index([status])
+  @@index([urgency])
+  @@index([createdAt])
+  @@index([sendingFacility])
+  @@index([receivingFacility])
+}
+
+model ReferralEvent {
+  id          String   @id @default(cuid())
+  referralId  String
+  referral    Referral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  eventType   String
+  description String
+  actorRole   DemoRole
+  createdAt   DateTime @default(now())
+
+  @@index([referralId, createdAt])
+}
