@@ -1,6 +1,12 @@
 import { createApp } from './app.js';
-import { env, isDatabaseConfigured } from './config/env.js';
+import {
+  assertSecureRuntimeConfig,
+  env,
+  isDatabaseConfigured,
+} from './config/env.js';
 import { disconnectPrisma } from './config/prisma.js';
+
+assertSecureRuntimeConfig();
 
 const app = createApp();
 
@@ -10,7 +16,7 @@ const server = app.listen(env.API_PORT, () => {
   );
   if (!isDatabaseConfigured()) {
     console.warn(
-      '[referralbridge-api] WARNING: DATABASE_URL is not configured. /api/health works, but referral persistence endpoints will return 503 until Neon PostgreSQL is configured.',
+      '[referralbridge-api] WARNING: DATABASE_URL is not configured. /api/health works, but database-backed endpoints will return 503 until Neon PostgreSQL is configured.',
     );
   }
 });
