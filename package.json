@@ -1,0 +1,29 @@
+{
+  "name": "referralbridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ReferralBridge — Healthcare referral coordination prototype",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n shared,api,web -c cyan,green,magenta \"npm run dev --workspace=@referralbridge/shared\" \"npm run dev --workspace=@referralbridge/api\" \"npm run dev --workspace=@referralbridge/web\"",
+    "dev:api": "npm run dev --workspace=@referralbridge/api",
+    "dev:web": "npm run dev --workspace=@referralbridge/web",
+    "build": "npm run build --workspace=@referralbridge/shared && npm run build --workspace=@referralbridge/api && npm run build --workspace=@referralbridge/web",
+    "test": "npm run test --workspace=@referralbridge/shared && npm run test --workspace=@referralbridge/api && npm run test --workspace=@referralbridge/web",
+    "typecheck": "npm run typecheck --workspace=@referralbridge/shared && npm run typecheck --workspace=@referralbridge/api && npm run typecheck --workspace=@referralbridge/web",
+    "prisma:generate": "npm run prisma:generate --workspace=@referralbridge/api",
+    "prisma:migrate": "npm run prisma:migrate --workspace=@referralbridge/api",
+    "prisma:deploy": "npm run prisma:deploy --workspace=@referralbridge/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}
