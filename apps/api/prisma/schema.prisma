@@ -8,68 +8,238 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-enum ReferralStatus {
-  SUBMITTED
-  ACCEPTED
-  REJECTED
-  CLARIFICATION_REQUESTED
-  ARRIVED
-  IN_PROGRESS
-  FEEDBACK_SENT
-  COMPLETED
+enum Role {
+  SENDER_CLINICIAN
+  SENDER_OFFICER
+  RECEIVING_DESK
+  DEPARTMENT_WORKER
+  MANAGER
+  PATIENT
+  ADMIN
 }
 
-enum UrgencyLevel {
+enum ReferralStatus {
+  DRAFT
+  SENT
+  RECEIVED
+  NEEDS_CLARIFICATION
+  REJECTED
+  ACCEPTED
+  SCHEDULED
+  PATIENT_ARRIVED
+  IN_PROGRESS
+  COMPLETED
+  FEEDBACK_SENT
+  CLOSED
+}
+
+enum Urgency {
   ROUTINE
   URGENT
-  EMERGENCY
 }
 
-enum Gender {
-  FEMALE
-  MALE
-  OTHER
-  PREFER_NOT_TO_SAY
+enum ReferralEventType {
+  REFERRAL_CREATED
+  REFERRAL_RECEIVED
+  ACCEPTED
+  NEEDS_CLARIFICATION
+  REJECTED
+  SCHEDULED
+  PATIENT_ARRIVED
+  IN_PROGRESS
+  SAMPLE_COLLECTED
+  RESULT_READY
+  COMPLETED
+  FEEDBACK_SENT
+  CLOSED
 }
 
-enum DemoRole {
-  HEALTH_WORKER
-  HOSPITAL_DESK
-  LAB_STAFF
+enum AuditResult {
+  SUCCESS
+  DENIED
+  FAILED
+}
+
+model Facility {
+  id                String       @id @default(uuid()) @db.Uuid
+  name              String
+  facilityType      String
+  phone             String?
+  address           String?
+  active            Boolean      @default(true)
+  createdAt         DateTime     @default(now())
+  departments       Department[]
+  users             User[]
+  sentReferrals     Referral[]   @relation("SenderFacility")
+  receivedReferrals Referral[]   @relation("ReceiverFacility")
+  auditLogs         AuditLog[]
+}
+
+model Department {
+  id                 String     @id @default(uuid()) @db.Uuid
+  facilityId         String     @db.Uuid
+  facility           Facility   @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  name               String
+  serviceType        String
+  active             Boolean    @default(true)
+  createdAt          DateTime   @default(now())
+  users              User[]
+  requestedReferrals Referral[]
+
+  @@unique([facilityId, name])
+}
+
+model User {
+  id                String          @id @default(uuid()) @db.Uuid
+  authUserId        String          @unique @db.Uuid
+  facilityId        String?         @db.Uuid
+  facility          Facility?       @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  departmentId      String?         @db.Uuid
+  department        Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  fullName          String
+  role              Role
+  active            Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  createdReferrals  Referral[]      @relation("ReferralCreatedBy")
+  assignedReferrals Referral[]      @relation("ReferralAssignedTo")
+  referralEvents    ReferralEvent[]
+  feedbacks         Feedback[]
+  consentRecords    ConsentRecord[]
+  syncEvents        SyncEvent[]
+  auditLogs         AuditLog[]
+}
+
+model PatientReference {
+  id                 String          @id @default(uuid()) @db.Uuid
+  healthIdReference  String          @unique
+  displayName        String
+  phoneMasked        String?
+  identitySource     String          @default("MOCK_HEALTH_ID")
+  verificationStatus String          @default("DEMO_VERIFIED")
+  createdAt          DateTime        @default(now())
+  referrals          Referral[]
+  consentRecords     ConsentRecord[]
 }
 
 model Referral {
-  id                String          @id @default(cuid())
-  referralCode      String          @unique
-  patientName       String
-  patientAge        Int?
-  gender            Gender?
-  referralReason    String
-  requestedService  String
-  urgency           UrgencyLevel
-  sendingFacility   String
-  receivingFacility String
-  clinicalNotes     String?
-  status            ReferralStatus  @default(SUBMITTED)
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
-  events            ReferralEvent[]
+  id                    String          @id @default(uuid()) @db.Uuid
+  publicReferralId      String          @unique
+  patientReferenceId    String          @db.Uuid
+  patientReference      PatientReference @relation(fields: [patientReferenceId], references: [id], onDelete: Restrict)
+  senderFacilityId      String          @db.Uuid
+  senderFacility        Facility        @relation("SenderFacility", fields: [senderFacilityId], references: [id], onDelete: Restrict)
+  receiverFacilityId    String          @db.Uuid
+  receiverFacility      Facility        @relation("ReceiverFacility", fields: [receiverFacilityId], references: [id], onDelete: Restrict)
+  requestedDepartmentId String?         @db.Uuid
+  requestedDepartment   Department?     @relation(fields: [requestedDepartmentId], references: [id], onDelete: SetNull)
+  requestedService      String
+  urgency               Urgency
+  shortReason           String
+  safetyWarning         String?
+  consentStatus         String
+  status                ReferralStatus  @default(DRAFT)
+  appointmentStart      DateTime?
+  appointmentEnd        DateTime?
+  ticketNumber          String?
+  clarificationReason   String?
+  rejectionReason       String?
+  createdBy             String          @db.Uuid
+  creator               User            @relation("ReferralCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  assignedTo            String?         @db.Uuid
+  assignee              User?           @relation("ReferralAssignedTo", fields: [assignedTo], references: [id], onDelete: SetNull)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  version               Int             @default(1)
+  events                ReferralEvent[]
+  feedback              Feedback?
+  consentRecords        ConsentRecord[]
 
-  @@index([status])
-  @@index([urgency])
-  @@index([createdAt])
-  @@index([sendingFacility])
-  @@index([receivingFacility])
+  @@index([receiverFacilityId, status])
+  @@index([senderFacilityId, status])
+  @@index([patientReferenceId])
 }
 
 model ReferralEvent {
-  id          String   @id @default(cuid())
-  referralId  String
-  referral    Referral @relation(fields: [referralId], references: [id], onDelete: Cascade)
-  eventType   String
-  description String
-  actorRole   DemoRole
-  createdAt   DateTime @default(now())
+  id              String            @id @default(uuid()) @db.Uuid
+  clientEventId   String            @unique
+  referralId      String            @db.Uuid
+  referral        Referral          @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  eventType       ReferralEventType
+  fromStatus      ReferralStatus?
+  toStatus        ReferralStatus
+  note            String?
+  metadata        Json              @default("{}")
+  createdBy       String            @db.Uuid
+  creator         User              @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  deviceId        String?
+  clientCreatedAt DateTime?
+  serverCreatedAt DateTime          @default(now())
+  eventVersion    Int               @default(1)
 
-  @@index([referralId, createdAt])
+  @@index([referralId, serverCreatedAt])
+}
+
+model Feedback {
+  id                  String   @id @default(uuid()) @db.Uuid
+  referralId          String   @unique @db.Uuid
+  referral            Referral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  summary             String
+  followUpRequired    Boolean  @default(false)
+  followUpInstruction String?
+  createdBy           String   @db.Uuid
+  creator             User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  createdAt           DateTime @default(now())
+}
+
+model ConsentRecord {
+  id                 String           @id @default(uuid()) @db.Uuid
+  referralId         String           @db.Uuid
+  referral           Referral         @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  patientReferenceId String           @db.Uuid
+  patientReference   PatientReference @relation(fields: [patientReferenceId], references: [id], onDelete: Restrict)
+  purpose            String
+  status             String
+  recordedBy         String           @db.Uuid
+  recorder           User             @relation(fields: [recordedBy], references: [id], onDelete: Restrict)
+  recordedAt         DateTime         @default(now())
+  note               String?
+
+  @@index([referralId, recordedAt])
+  @@index([patientReferenceId])
+}
+
+model SyncEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  clientEventId   String    @unique
+  userId          String    @db.Uuid
+  user            User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  deviceId        String
+  eventType       String
+  payload         Json
+  clientCreatedAt DateTime
+  receivedAt      DateTime?
+  syncStatus      String
+  conflictReason  String?
+  createdAt       DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([syncStatus])
+}
+
+model AuditLog {
+  id          String      @id @default(uuid()) @db.Uuid
+  actorUserId String?     @db.Uuid
+  actor       User?       @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  facilityId  String?     @db.Uuid
+  facility    Facility?   @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String?
+  result      AuditResult
+  ipAddress   String?
+  deviceId    String?
+  createdAt   DateTime    @default(now())
+  metadata    Json        @default("{}")
+
+  @@index([entityType, entityId, createdAt])
 }
