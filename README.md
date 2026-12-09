@@ -2,128 +2,69 @@
 
 ReferralBridge is a healthcare referral coordination prototype built as an npm workspaces monorepo (`packages/shared`, `apps/api`, `apps/web`).
 
-> **Current Scope (RB-003):** Specification-aligned PostgreSQL / Prisma 6.19.3 relational database schema, authoritative shared domain contracts and status-transition policy in `packages/shared`, deterministic idempotent demo seed data, and a safe, demo-scoped reset workflow. Authentication (RB-004), referral status-transition API endpoints, offline synchronization endpoints, and additional frontend workflow screens are intentionally deferred to upcoming tasks.
+> **Current Scope (RB-004):** Email + password authentication (`bcryptjs`), signed JWT sessions stored exclusively in `HttpOnly` cookies (`rb_session`), `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`, server-side role/facility/department authorization middleware, origin/CSRF validation, login rate limiting, and React login/protected-route integration. Full RB-005 referral lifecycle endpoints, `RB-2026-0007` sequence allocation, offline sync, and manager analytics remain deferred.
 
 ---
 
 ## Architecture
 
-* **`packages/shared`** — Single authoritative source of truth for domain constants (`ROLES`, `REFERRAL_STATUSES`, `URGENCY_LEVELS`, `REFERRAL_EVENT_TYPES`, `CONSENT_STATUSES`, `AUDIT_RESULTS`), DTO contracts, Zod validation schemas, the `TRANSITIONS` policy table, and `canTransition(role, from, to)`.
-* **`apps/api`** — Node.js + Express + TypeScript backend with Prisma ORM (`prisma` + `@prisma/client` `6.19.3`), deterministic demo seeding (`src/db/demoSeed.ts`, `prisma/seed.ts`), and guarded demo reset (`prisma/resetDemo.ts`).
-* **`apps/web`** — React 19 + TypeScript + Vite + Tailwind CSS v4 frontend aligned with `@referralbridge/shared` domain types.
+* **`packages/shared`** — Authoritative domain constants (`ROLES`, `REFERRAL_STATUSES`, `URGENCY_LEVELS`, `REFERRAL_EVENT_TYPES`, `CONSENT_STATUSES`, `AUDIT_RESULTS`), DTO contracts (`AuthUserDto`, `ReferralDto`, etc.), Zod schemas (`loginSchema`, `createReferralSchema`, etc.), `TRANSITIONS`, and `canTransition(role, from, to)`.
+* **`apps/api`** — Express + TypeScript API with Prisma ORM `6.19.3`, `bcryptjs` password verification, `jsonwebtoken` HS256 sessions, `cookie-parser`, origin/CSRF middleware, fixed-window login rate limiter, and reusable server-side authorization guards (`requireAuth`, `requireRole`, `assertFacilityAccess`, `assertDepartmentAccess`).
+* **`apps/web`** — React 19 + TypeScript + Vite + Tailwind CSS v4 frontend using cookie-based `AuthProvider` (`GET /api/me`), `LoginPage`, `ProtectedRoute`, and relative `/api` requests with `credentials: "include"`.
 * **Database** — PostgreSQL hosted on **Neon**, accessed via **Prisma ORM** (`DATABASE_URL` pooled runtime connection + `DIRECT_URL` direct migration connection).
 
 ---
 
-## Database Architecture & Entity Relationships
+## Required Environment Variables
 
-All tables use UUID primary keys and PostgreSQL foreign keys:
+Copy `.env.example` to `.env` (never commit `.env` or real secrets):
 
-```text
-Facility 1──* Department (unique: [facilityId, name])
-Facility 1──* User
-Department 1──* User
-Facility 1──* Referral (senderFacilityId, receiverFacilityId)
-Department 1──* Referral (requestedDepartmentId, optional)
-PatientReference 1──* Referral (patientReferenceId)
-User 1──* Referral (createdBy, assignedTo)
-Referral 1──* ReferralEvent (unique: clientEventId; index: [referralId, serverCreatedAt])
-Referral 1──0..1 Feedback (unique: referralId)
-Referral 1──* ConsentRecord
-PatientReference 1──* ConsentRecord
-User 1──* SyncEvent (unique: clientEventId)
-User 0..1──* AuditLog (actorUserId, optional; index: [entityType, entityId, createdAt])
-Facility 0..1──* AuditLog (facilityId, optional)
-```
+| Variable | Where | Required | Notes |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | API / Prisma | Yes | Neon pooled PostgreSQL connection string (`?sslmode=require`) |
+| `DIRECT_URL` | Prisma CLI | Yes | Neon direct (unpooled) connection string for migrations |
+| `API_PORT` | API | Local (default `4000`) | Port Express listens on |
+| `CLIENT_ORIGIN` | API | Yes (Prod required) | Comma-separated allowed browser origins (no `*` in production) |
+| `JWT_SECRET` | API | Yes (Prod `>= 32` chars) | Random cryptographic signing key (`HS256`); startup fails in production if weak/missing |
+| `JWT_EXPIRES_IN` | API | Optional (default `8h`) | Explicit JWT session lifetime |
+| `DEMO_USER_PASSWORD` | Seed CLI | For seeding only | Initial bcrypt password for demo accounts (`>= 8` chars); never commit or log |
+| `ALLOW_DEMO_SEED_IN_PRODUCTION` | Seed CLI | Optional (`false`) | Must remain `false` in production unless explicitly authorized |
+| `VITE_API_BASE_URL` | Web | Optional (default `/api`) | Use relative `/api` with Vite dev proxy and Vercel `/api/*` rewrites |
 
-### Models & Key Constraints
+### Deployment Environment Requirements
 
-1. **`Facility`**: `id` (UUID PK), `name`, `facilityType`, `phone?`, `address?`, `active`, `createdAt`.
-2. **`Department`**: `id` (UUID PK), `facilityId` (FK), `name`, `serviceType`, `active`, `createdAt`. Unique `[facilityId, name]`.
-3. **`User`**: `id` (UUID PK), `authUserId` (unique UUID), `facilityId?`, `departmentId?`, `fullName`, `role` (`Role`), `active`, `createdAt`.
-4. **`PatientReference`**: `id` (UUID PK), `healthIdReference` (unique), `displayName`, `phoneMasked?`, `identitySource` (default `MOCK_HEALTH_ID`), `verificationStatus` (default `DEMO_VERIFIED`), `createdAt`. Synthetic mock identity only.
-5. **`Referral`**: `id` (UUID PK), `publicReferralId` (unique), `patientReferenceId` (FK), `senderFacilityId` (FK), `receiverFacilityId` (FK), `requestedDepartmentId?` (FK), `requestedService`, `urgency` (`Urgency`), `shortReason`, `safetyWarning?`, `consentStatus`, `status` (`ReferralStatus`, default `DRAFT`), `appointmentStart?`, `appointmentEnd?`, `ticketNumber?`, `clarificationReason?`, `rejectionReason?`, `createdBy` (FK), `assignedTo?` (FK), `createdAt`, `updatedAt`, `version` (default `1`). Indexes: `[receiverFacilityId, status]`, `[senderFacilityId, status]`, `[patientReferenceId]`.
-6. **`ReferralEvent`**: `id` (UUID PK), `clientEventId` (unique), `referralId` (FK), `eventType` (`ReferralEventType`), `fromStatus?` (`ReferralStatus`), `toStatus` (`ReferralStatus`), `note?`, `metadata` (JSON), `createdBy` (FK), `deviceId?`, `clientCreatedAt?`, `serverCreatedAt`, `eventVersion`. Index: `[referralId, serverCreatedAt]`.
-7. **`Feedback`**: `id` (UUID PK), `referralId` (unique FK), `summary`, `followUpRequired`, `followUpInstruction?`, `createdBy` (FK), `createdAt`.
-8. **`ConsentRecord`**: `id` (UUID PK), `referralId` (FK), `patientReferenceId` (FK), `purpose`, `status`, `recordedBy` (FK), `recordedAt`, `note?`.
-9. **`SyncEvent`**: `id` (UUID PK), `clientEventId` (unique), `userId` (FK), `deviceId`, `eventType`, `payload` (JSON, bounded in Zod validation to 16 KB), `clientCreatedAt`, `receivedAt?`, `syncStatus`, `conflictReason?`, `createdAt`.
-10. **`AuditLog`**: `id` (UUID PK), `actorUserId?` (FK), `facilityId?` (FK), `action`, `entityType`, `entityId?`, `result` (`SUCCESS | DENIED | FAILED`), `ipAddress?`, `deviceId?`, `createdAt`, `metadata` (JSON). Index: `[entityType, entityId, createdAt]`.
+* **Render (API)**: Set `NODE_ENV=production`, `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET` (32+ random bytes), `JWT_EXPIRES_IN=8h`, `CLIENT_ORIGIN=https://<your-vercel-domain>`, and `ALLOW_DEMO_SEED_IN_PRODUCTION=false`. Express sets `app.set('trust proxy', 1)` for Render's reverse proxy.
+* **Neon (PostgreSQL)**: Apply checked-in migrations with `DIRECT_URL` configured.
+* **Vercel (Frontend)**: Configure `/api/*` rewrite to the Render API base URL (`https://<your-render-service>/api/:path*`) and keep `VITE_API_BASE_URL=/api`. Do **not** set a Render cookie domain; host-only cookies work seamlessly across the Vercel `/api/*` rewrite.
 
 ---
 
-## Authoritative Domain Contract
+## Database Architecture, Migrations & RB-004 User Backfill
 
-### Roles (7)
+### Checked-in Migrations
 
-* `SENDER_CLINICIAN`
-* `SENDER_OFFICER`
-* `RECEIVING_DESK`
-* `DEPARTMENT_WORKER`
-* `MANAGER`
-* `PATIENT`
-* `ADMIN`
+1. `apps/api/prisma/migrations/20261209000000_init/migration.sql` (preserved untouched)
+2. `apps/api/prisma/migrations/20261210000000_rb003_spec_aligned_schema/migration.sql`
+3. `apps/api/prisma/migrations/20261210010000_rb004_user_email_password_auth/migration.sql` — removes `authUserId` and adds unique `email` and non-null `passwordHash` on `User` while preserving all foreign keys.
 
-### Referral Statuses (12)
+### Handling Existing `User` Rows Before `20261210010000`
 
-* `DRAFT` (initial status)
-* `SENT`
-* `RECEIVED`
-* `NEEDS_CLARIFICATION`
-* `REJECTED`
-* `ACCEPTED`
-* `SCHEDULED`
-* `PATIENT_ARRIVED`
-* `IN_PROGRESS`
-* `COMPLETED`
-* `FEEDBACK_SENT`
-* `CLOSED`
+The RB-004 migration refuses to fabricate password hashes or delete existing rows. If your target database already contains RB-003 `"User"` rows:
 
-### Urgency Levels (2)
+* **Non-production demo database**: Clear demo rows with `npm run demo:reset -- --confirm-demo-reset` (or delete unmigrated demo rows before applying `20261210010000`), then run:
+  ```bash
+  npm run prisma:deploy
+  npm run prisma:seed
+  ```
+* **Database with non-demo rows to preserve**: Add `"email"` and `"passwordHash"` as nullable columns manually in a maintenance window, populate real emails and `bcryptjs` password hashes out-of-band, enforce `NOT NULL` + `UNIQUE("email")`, drop `"authUserId"`, and mark the migration applied via `prisma migrate resolve --applied`.
 
-* `ROUTINE`
-* `URGENT`
-
-### Referral Event Types (13)
-
-`REFERRAL_CREATED`, `REFERRAL_RECEIVED`, `ACCEPTED`, `NEEDS_CLARIFICATION`, `REJECTED`, `SCHEDULED`, `PATIENT_ARRIVED`, `IN_PROGRESS`, `SAMPLE_COLLECTED`, `RESULT_READY`, `COMPLETED`, `FEEDBACK_SENT`, `CLOSED`.
-
-> **Note:** `SAMPLE_COLLECTED` and `RESULT_READY` are event types only, never referral statuses.
-
-### Consent Concepts (Partial — See Unresolved Questions)
-
-* `RECORDED`
-* `EMERGENCY_PROCESS`
-
-### Status-Transition Policy (`canTransition(role, from, to)`)
-
-Implemented in `packages/shared/src/constants/transitions.ts`:
-
-| Role(s) | From | To |
-| --- | --- | --- |
-| `SENDER_CLINICIAN` | `DRAFT` | `SENT` |
-| `RECEIVING_DESK` | `SENT` | `RECEIVED` |
-| `RECEIVING_DESK` | `SENT` | `NEEDS_CLARIFICATION` |
-| `RECEIVING_DESK` | `SENT` | `REJECTED` |
-| `RECEIVING_DESK` | `SENT` | `ACCEPTED` |
-| `RECEIVING_DESK` | `ACCEPTED` | `SCHEDULED` |
-| `DEPARTMENT_WORKER` | `SCHEDULED` | `PATIENT_ARRIVED` |
-| `DEPARTMENT_WORKER` | `PATIENT_ARRIVED` | `IN_PROGRESS` |
-| `DEPARTMENT_WORKER` | `IN_PROGRESS` | `COMPLETED` |
-| `RECEIVING_DESK`, `DEPARTMENT_WORKER` | `COMPLETED` | `FEEDBACK_SENT` |
-| `SENDER_CLINICIAN`, `SENDER_OFFICER` | `FEEDBACK_SENT` | `CLOSED` |
-
-All other `(role, from, to)` combinations return `false`.
-
----
-
-## Installation & Verification Commands
-
-Run from `ReferralBridge/`:
+### Local Setup & Verification Commands
 
 ```bash
 npm install
 npm run prisma:validate
 npm run prisma:generate
+npm run prisma:deploy
 npm run build
 npm run typecheck
 npm test
@@ -131,73 +72,95 @@ npm test
 
 ---
 
-## Prisma Migrations
+## Authentication, Cookies & Authorization
 
-1. Configure `DATABASE_URL` (pooled) and `DIRECT_URL` (direct) in `.env` (never commit `.env`).
-2. Check migration status and apply checked-in migrations:
+### Login / Logout / Session Flow
 
-```bash
-# Check status against configured database
-npx prisma migrate status --schema=apps/api/prisma/schema.prisma
+* **`POST /api/auth/login`**
+  * Validates and normalizes `email` (`trim().toLowerCase()`) and `password` with `loginSchema`.
+  * Verifies `bcryptjs` password hash (returns generic `401 INVALID_CREDENTIALS` for unknown emails or wrong passwords; returns `403 ACCOUNT_INACTIVE` for inactive accounts).
+  * Issues an 8-hour HS256 JWT in an `HttpOnly` cookie named `rb_session`.
+  * Sets `Cache-Control: no-store`. Never returns `passwordHash` or `jwt` in JSON.
+  * Protected by a fixed-window login rate limiter (10 attempts per 15 minutes per IP + normalized email).
+* **`POST /api/auth/logout`**
+  * Clears `rb_session` with matching cookie attributes (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` in production) and `Cache-Control: no-store`.
+* **`GET /api/me`**
+  * Requires a valid `rb_session` cookie and active database user; returns `{ user: { id, fullName, email, role, facilityId, departmentId } }` with `Cache-Control: no-store`.
 
-# Apply checked-in migrations (including RB-003 migration)
-npm run prisma:deploy
+### Cookie & Vercel `/api/*` Proxy Configuration
 
-# Or create/apply new migrations during development
-npm run prisma:migrate
-```
+* Cookie attributes: `httpOnly: true`, `sameSite: 'lax'`, `path: '/'`, `secure: NODE_ENV === 'production'`, and no `domain` attribute.
+* Frontend uses relative `/api` paths (`fetch(..., { credentials: 'include' })`) and never stores tokens in `localStorage` or `sessionStorage`.
+* State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) enforce origin/CSRF validation via `requireTrustedOrigin` (`Sec-Fetch-Site` check + `Origin`/`Referer` allowlist against `CLIENT_ORIGIN` and effective proxy host).
 
-Checked-in migrations:
-* `apps/api/prisma/migrations/20261209000000_init/migration.sql` (preserved untouched)
-* `apps/api/prisma/migrations/20261210000000_rb003_spec_aligned_schema/migration.sql` (drops incompatible RB-002 tables/enums and creates all 10 RB-003 tables, enums, indexes, and foreign keys)
+### Server-Side Authorization Rules
+
+* `x-demo-role` is completely removed and ignored; client-supplied `role`, `createdBy`, or `senderFacilityId` overrides are rejected.
+* `requireAuth` resolves the live `User` from PostgreSQL on every request and rejects inactive accounts.
+* `requireRole` enforces exact RBAC roles (`SENDER_CLINICIAN` for `POST /api/referrals`).
+* Facility and department scope helpers (`requireFacilityAssignment`, `assertFacilityAccess`, `requireDepartmentAssignment`, `assertDepartmentAccess`) deny cross-facility access, cross-department access, and users lacking required assignments.
 
 ---
 
-## Demo Seed & Safe Reset
+## Demo Account Seeding & Safe Reset
 
-### Seed Instructions
+### Demo Accounts
 
-Seeds the deterministic synthetic demo facilities (`Bahir Demo Health Center`, `Demo Referral Hospital`), department (`Demo Laboratory`), mock patient reference (`Demo Patient A`, `MOCK-FAYDA-100245`), and 5 demo users (`Nurse Hana`, `Reception Dawit`, `Lab Selam`, `Manager Meron`, `Demo Patient A`) using idempotent `upsert` operations:
+| Name | Email | Role | Facility / Department |
+| --- | --- | --- | --- |
+| Nurse Hana | `hana.sender@demo.referralbridge.local` | `SENDER_CLINICIAN` | Bahir Demo Health Center |
+| Reception Dawit | `dawit.desk@demo.referralbridge.local` | `RECEIVING_DESK` | Demo Referral Hospital |
+| Lab Selam | `selam.lab@demo.referralbridge.local` | `DEPARTMENT_WORKER` | Demo Referral Hospital / Demo Laboratory |
+| Manager Meron | `meron.manager@demo.referralbridge.local` | `MANAGER` | Demo Referral Hospital |
+| Demo Patient A | `patient.a@demo.referralbridge.local` | `PATIENT` | — |
 
-```bash
-npm run prisma:seed
-```
+### Team Credential Configuration & Seeding
 
-Running `npm run prisma:seed` multiple times does not create duplicate records. Referral `RB-2026-0007` is intentionally **not** pre-seeded due to the unresolved specification conflict noted below.
+1. Set `DEMO_USER_PASSWORD` in your local `.env` (or secret manager in staging) to a strong team-shared demo password (`>= 8` characters). Never commit `DEMO_USER_PASSWORD` or share it in source control.
+2. Run:
+   ```bash
+   npm run prisma:seed
+   ```
+3. Re-running `npm run prisma:seed` updates non-credential metadata only and **never overwrites existing `passwordHash` values**. Seeding is blocked when `NODE_ENV=production` unless `ALLOW_DEMO_SEED_IN_PRODUCTION=true`.
 
-### Reset Instructions & Safeguards
+### Safe Demo Reset
 
 ```bash
 npm run demo:reset -- --confirm-demo-reset
 ```
 
-Safeguards enforced in `apps/api/src/db/demoSeed.ts`:
-* **Refuses in production**: Aborts if `NODE_ENV`, `APP_ENV`, or `VERCEL_ENV` is `production` (even if the confirmation flag is passed).
-* **Requires explicit confirmation flag**: Aborts unless `--confirm-demo-reset` is provided.
-* **Requires configured database**: Aborts if `DATABASE_URL` is missing or a placeholder.
-* **Strictly scoped deletion**: Never runs `TRUNCATE`, never calls unqualified `deleteMany()`, and never alters `_prisma_migrations`.
-* **Exact records deleted and recreated**:
-  1. Finds demo-scoped `Referral` rows matching `publicReferralId = 'RB-2026-0007'` or referencing demo facility, department, patient, or user IDs.
-  2. Deletes `ConsentRecord`, `Feedback`, and `ReferralEvent` rows linked to those demo referrals or demo patient/users.
-  3. Deletes those demo `Referral` rows.
-  4. Deletes `SyncEvent` rows for demo users and `AuditLog` rows for demo users/facilities/referrals.
-  5. Deletes deterministic demo `User`, `PatientReference`, `Department`, and `Facility` rows.
-  6. Re-runs `seedDemoData()` inside the same Prisma transaction to restore the exact deterministic demo baseline.
+Refuses in `production`, requires `--confirm-demo-reset`, deletes only demo-scoped records inside a transaction, preserves `_prisma_migrations`, and re-seeds the deterministic demo baseline (without pre-seeding `RB-2026-0007`).
 
 ---
 
-## Unresolved Specification Questions
+## Testing Protected Endpoints Locally
 
-1. **`NEEDS_CLARIFICATION -> RECEIVED` transition role**: The specification diagram includes `NEEDS_CLARIFICATION -> RECEIVED`, but the allowed-transition list does not specify which role(s) may perform it (`SENDER_CLINICIAN` vs `SENDER_OFFICER` vs `RECEIVING_DESK`). Intentionally omitted from `TRANSITIONS` until clarified.
-2. **Demo referral `RB-2026-0007` conflict**: The specification requires `RB-2026-0007`, but conflicts on whether it should be pre-seeded or created live during the demo. Not pre-seeded; database-backed sequence/ID allocator deferred until decision is confirmed.
-3. **Truncated consent constraint values**: Only `RECORDED` and `EMERGENCY_PROCESS` are confirmed in the spec; `Referral.consentStatus`, `ConsentRecord.status`, and `ConsentRecord.purpose` remain `String` columns in PostgreSQL so truncated values are not invented.
-4. **Other unspecified closed enum sets**: `Facility.facilityType`, `Department.serviceType`, `PatientReference.identitySource`/`verificationStatus` (beyond defaults), `SyncEvent.syncStatus`/`eventType`, and `AuditLog.action`/`entityType` are stored as `String` pending confirmation of any closed value sets.
-5. **RB-004 `User` authentication fields**: Custom bcrypt authentication is not yet implemented; additional fields needed for RB-004 (e.g., `email` or `username`, `passwordHash`, `lastLoginAt`, failed-attempt counters) must be confirmed before altering `User`.
+```bash
+# 1. Sign in and store the HttpOnly cookie
+curl -i -c cookies.txt -X POST http://localhost:4000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -H "Origin: http://localhost:5173" \
+  -d '{"email":"hana.sender@demo.referralbridge.local","password":"<DEMO_USER_PASSWORD>"}'
+
+# 2. Fetch current session context
+curl -i -b cookies.txt http://localhost:4000/api/me
+
+# 3. Access protected referral list
+curl -i -b cookies.txt http://localhost:4000/api/referrals
+
+# 4. Sign out
+curl -i -b cookies.txt -c cookies.txt -X POST http://localhost:4000/api/auth/logout \
+  -H "Origin: http://localhost:5173"
+```
 
 ---
 
-## Known Limitations
+## Authoritative Domain Contract & Unresolved Questions
 
-* **No real authentication yet (RB-004)**: `apps/api` still retains temporary `x-demo-role` header isolation on the existing referral routes until RB-004 authentication is implemented.
-* **Status transition & sync endpoints deferred**: `TRANSITIONS` and `canTransition` are implemented and verified in `packages/shared`, while status-transition API routes and offline sync endpoints are not yet exposed.
-* **Synthetic data only**: Designed strictly for prototype demonstration, not real patient health information (PHI) or real Fayda credentials.
+* **Roles (7)**: `SENDER_CLINICIAN`, `SENDER_OFFICER`, `RECEIVING_DESK`, `DEPARTMENT_WORKER`, `MANAGER`, `PATIENT`, `ADMIN`.
+* **Statuses (12)**: `DRAFT`, `SENT`, `RECEIVED`, `NEEDS_CLARIFICATION`, `REJECTED`, `ACCEPTED`, `SCHEDULED`, `PATIENT_ARRIVED`, `IN_PROGRESS`, `COMPLETED`, `FEEDBACK_SENT`, `CLOSED`.
+* **Urgencies (2)**: `ROUTINE`, `URGENT`.
+* **Unresolved items (not invented in RB-004)**:
+  1. `NEEDS_CLARIFICATION → RECEIVED` transition role authorization.
+  2. `RB-2026-0007` pre-seed vs. live creation conflict and concurrency-safe public ID sequence allocator (deferred to RB-005).
+  3. Truncated consent / string enum constraint sets (`ConsentStatus`, `Facility.facilityType`, `Department.serviceType`, etc.).
