@@ -27,7 +27,7 @@ export interface DepartmentDto {
 
 export interface UserSummaryDto {
   id: string;
-  authUserId: string;
+  email: string;
   facilityId: string | null;
   departmentId: string | null;
   fullName: string;

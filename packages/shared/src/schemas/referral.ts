@@ -41,8 +41,9 @@ export const createReferralSchema = z.object({
     .string({ required_error: 'Patient reference ID is required' })
     .uuid('Patient reference ID must be a valid UUID'),
   senderFacilityId: z
-    .string({ required_error: 'Sending facility ID is required' })
-    .uuid('Sending facility ID must be a valid UUID'),
+    .string()
+    .uuid('Sending facility ID must be a valid UUID')
+    .optional(),
   receiverFacilityId: z
     .string({ required_error: 'Receiving facility ID is required' })
     .uuid('Receiving facility ID must be a valid UUID'),

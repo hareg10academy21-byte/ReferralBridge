@@ -1,11 +1,6 @@
 /**
- * Authoritative domain constants for ReferralBridge (RB-003 specification).
- *
- * NOTE: DEMO_ROLE_HEADER is retained only for temporary prototype middleware
- * compatibility until RB-004 authentication is implemented.
+ * Authoritative domain constants for ReferralBridge (RB-003 / RB-004 specification).
  */
-
-export const DEMO_ROLE_HEADER = 'x-demo-role' as const;
 
 export const ROLES = [
   'SENDER_CLINICIAN',
