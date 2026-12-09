@@ -2,7 +2,7 @@ import {
   DEMO_ROLE_HEADER,
   type ApiErrorDetail,
   type ApiErrorResponse,
-  type DemoRole,
+  type Role,
 } from '@referralbridge/shared';
 
 export class ApiClientError extends Error {
@@ -35,7 +35,7 @@ function getApiBaseUrl(): string {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
-  demoRole?: DemoRole;
+  demoRole?: Role;
   signal?: AbortSignal;
 }
 

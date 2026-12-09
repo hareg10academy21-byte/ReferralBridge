@@ -32,42 +32,50 @@ describe('ReferralForm', () => {
     await user.click(screen.getByRole('button', { name: /submit referral/i }));
 
     expect(
-      await screen.findByText(/patient name must be at least 2 characters/i),
+      await screen.findByText(/patient reference id must be a valid uuid/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/sending facility must be at least 2 characters/i),
+      screen.getByText(/sending facility id must be a valid uuid/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/receiving facility must be at least 2 characters/i),
+      screen.getByText(/receiving facility id must be a valid uuid/i),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/requested service must be at least 2 characters/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/referral reason must be at least 5 characters/i),
+      screen.getByText(/short referral reason must be at least 5 characters/i),
     ).toBeInTheDocument();
   });
 
-  it('submits valid referral and displays generated referral code', async () => {
+  it('submits valid referral and displays generated public referral ID', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           referral: {
-            id: 'ref_123',
-            referralCode: 'RB-20261209-9XYZ',
-            patientName: 'Makeda Lemma',
-            patientAge: 29,
-            gender: 'FEMALE',
-            referralReason: 'High-risk prenatal ultrasound assessment',
-            requestedService: 'Obstetrics Ultrasound',
+            id: '60000000-0000-4000-8000-000000000001',
+            publicReferralId: 'RB-20261210-9XYZ',
+            patientReferenceId: '30000000-0000-4000-8000-000000000001',
+            senderFacilityId: '10000000-0000-4000-8000-000000000001',
+            receiverFacilityId: '10000000-0000-4000-8000-000000000002',
+            requestedDepartmentId: null,
+            requestedService: 'Complete Blood Count',
             urgency: 'URGENT',
-            sendingFacility: 'Arada Health Center',
-            receivingFacility: 'Gandhi Memorial Hospital',
-            clinicalNotes: null,
-            status: 'SUBMITTED',
-            createdAt: '2026-12-09T20:10:00.000Z',
-            updatedAt: '2026-12-09T20:10:00.000Z',
+            shortReason: 'Persistent fever requiring laboratory workup',
+            safetyWarning: null,
+            consentStatus: 'RECORDED',
+            status: 'DRAFT',
+            appointmentStart: null,
+            appointmentEnd: null,
+            ticketNumber: null,
+            clarificationReason: null,
+            rejectionReason: null,
+            createdBy: '40000000-0000-4000-8000-000000000001',
+            assignedTo: null,
+            createdAt: '2026-12-10T00:00:00.000Z',
+            updatedAt: '2026-12-10T00:00:00.000Z',
+            version: 1,
             events: [],
           },
         }),
@@ -81,38 +89,39 @@ describe('ReferralForm', () => {
 
     renderForm();
 
-    await user.type(screen.getByLabelText(/patient name/i), 'Makeda Lemma');
-    await user.type(screen.getByLabelText(/patient age/i), '29');
-    await user.selectOptions(screen.getByLabelText(/gender/i), 'FEMALE');
     await user.type(
-      screen.getByLabelText(/sending facility/i),
-      'Arada Health Center',
+      screen.getByLabelText(/patient reference id/i),
+      '30000000-0000-4000-8000-000000000001',
     );
     await user.type(
-      screen.getByLabelText(/receiving facility/i),
-      'Gandhi Memorial Hospital',
+      screen.getByLabelText(/sending facility id/i),
+      '10000000-0000-4000-8000-000000000001',
+    );
+    await user.type(
+      screen.getByLabelText(/receiving facility id/i),
+      '10000000-0000-4000-8000-000000000002',
     );
     await user.type(
       screen.getByLabelText(/requested service/i),
-      'Obstetrics Ultrasound',
+      'Complete Blood Count',
     );
     await user.selectOptions(screen.getByLabelText(/urgency level/i), 'URGENT');
     await user.type(
-      screen.getByLabelText(/referral reason/i),
-      'High-risk prenatal ultrasound assessment',
+      screen.getByLabelText(/short referral reason/i),
+      'Persistent fever requiring laboratory workup',
     );
 
     await user.click(screen.getByRole('button', { name: /submit referral/i }));
 
     expect(
-      await screen.findByText('Referral Submitted Successfully'),
+      await screen.findByText('Referral Created Successfully'),
     ).toBeInTheDocument();
-    expect(screen.getByText('RB-20261209-9XYZ')).toBeInTheDocument();
+    expect(screen.getByText('RB-20261210-9XYZ')).toBeInTheDocument();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>)['x-demo-role']).toBe(
-      'HEALTH_WORKER',
+      'SENDER_CLINICIAN',
     );
   });
 
@@ -139,22 +148,25 @@ describe('ReferralForm', () => {
 
     renderForm();
 
-    await user.type(screen.getByLabelText(/patient name/i), 'Makeda Lemma');
     await user.type(
-      screen.getByLabelText(/sending facility/i),
-      'Arada Health Center',
+      screen.getByLabelText(/patient reference id/i),
+      '30000000-0000-4000-8000-000000000001',
     );
     await user.type(
-      screen.getByLabelText(/receiving facility/i),
-      'Gandhi Memorial Hospital',
+      screen.getByLabelText(/sending facility id/i),
+      '10000000-0000-4000-8000-000000000001',
+    );
+    await user.type(
+      screen.getByLabelText(/receiving facility id/i),
+      '10000000-0000-4000-8000-000000000002',
     );
     await user.type(
       screen.getByLabelText(/requested service/i),
-      'Obstetrics Ultrasound',
+      'Complete Blood Count',
     );
     await user.type(
-      screen.getByLabelText(/referral reason/i),
-      'High-risk prenatal ultrasound assessment',
+      screen.getByLabelText(/short referral reason/i),
+      'Persistent fever requiring laboratory workup',
     );
 
     await user.click(screen.getByRole('button', { name: /submit referral/i }));

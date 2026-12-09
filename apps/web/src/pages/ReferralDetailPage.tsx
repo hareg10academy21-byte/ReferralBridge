@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { GENDER_LABELS, type ReferralDto } from '@referralbridge/shared';
+import type { ReferralDto } from '@referralbridge/shared';
 import { ArrowLeft, Building2, ClipboardList, User } from 'lucide-react';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { StatusBadge } from '../components/StatusBadge';
@@ -83,13 +83,14 @@ export function ReferralDetailPage() {
             <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-start">
               <div>
                 <p className="font-mono text-xs font-semibold tracking-wide text-teal-800 uppercase">
-                  {referral.referralCode}
+                  {referral.publicReferralId}
                 </p>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-                  {referral.patientName}
+                  {referral.patientReference?.displayName ??
+                    referral.patientReferenceId}
                 </h1>
                 <p className="mt-1 text-xs text-slate-500">
-                  Submitted {formatDateTime(referral.createdAt)} · Last updated{' '}
+                  Created {formatDateTime(referral.createdAt)} · Last updated{' '}
                   {formatDateTime(referral.updatedAt)}
                 </p>
               </div>
@@ -103,8 +104,11 @@ export function ReferralDetailPage() {
               <div className="space-y-4 lg:col-span-2">
                 <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
                   <h2 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-slate-600 uppercase">
-                    <ClipboardList className="h-4 w-4 text-teal-700" aria-hidden="true" />
-                    Clinical Summary
+                    <ClipboardList
+                      className="h-4 w-4 text-teal-700"
+                      aria-hidden="true"
+                    />
+                    Referral Summary
                   </h2>
                   <dl className="mt-3 space-y-3 text-sm">
                     <div>
@@ -117,18 +121,18 @@ export function ReferralDetailPage() {
                     </div>
                     <div>
                       <dt className="text-xs font-medium text-slate-500">
-                        Referral Reason
+                        Short Reason
                       </dt>
                       <dd className="mt-0.5 whitespace-pre-wrap text-slate-800">
-                        {referral.referralReason}
+                        {referral.shortReason}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-xs font-medium text-slate-500">
-                        Additional Notes
+                        Safety Warning
                       </dt>
                       <dd className="mt-0.5 whitespace-pre-wrap text-slate-700">
-                        {referral.clinicalNotes ?? 'None provided.'}
+                        {referral.safetyWarning ?? 'None recorded.'}
                       </dd>
                     </div>
                   </dl>
@@ -139,23 +143,20 @@ export function ReferralDetailPage() {
                 <div className="rounded-lg border border-slate-200 bg-white p-4">
                   <h2 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-slate-600 uppercase">
                     <User className="h-4 w-4 text-teal-700" aria-hidden="true" />
-                    Patient Details
+                    Patient Reference & Consent
                   </h2>
                   <dl className="mt-3 space-y-2 text-sm">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-slate-500">Age</dt>
-                      <dd className="font-medium text-slate-900">
-                        {referral.patientAge !== null
-                          ? `${referral.patientAge} yrs`
-                          : 'Not specified'}
+                      <dt className="text-slate-500">Health ID Ref</dt>
+                      <dd className="font-mono text-xs font-medium text-slate-900">
+                        {referral.patientReference?.healthIdReference ??
+                          referral.patientReferenceId}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-slate-500">Gender</dt>
+                      <dt className="text-slate-500">Consent Status</dt>
                       <dd className="font-medium text-slate-900">
-                        {referral.gender
-                          ? GENDER_LABELS[referral.gender]
-                          : 'Not specified'}
+                        {referral.consentStatus}
                       </dd>
                     </div>
                   </dl>
@@ -163,14 +164,17 @@ export function ReferralDetailPage() {
 
                 <div className="rounded-lg border border-slate-200 bg-white p-4">
                   <h2 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-slate-600 uppercase">
-                    <Building2 className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                    <Building2
+                      className="h-4 w-4 text-teal-700"
+                      aria-hidden="true"
+                    />
                     Facility Routing
                   </h2>
                   <dl className="mt-3 space-y-3 text-sm">
                     <div>
                       <dt className="text-xs text-slate-500">Sending Facility</dt>
                       <dd className="font-medium text-slate-900">
-                        {referral.sendingFacility}
+                        {referral.senderFacility?.name ?? referral.senderFacilityId}
                       </dd>
                     </div>
                     <div>
@@ -178,7 +182,8 @@ export function ReferralDetailPage() {
                         Receiving Facility
                       </dt>
                       <dd className="font-medium text-slate-900">
-                        {referral.receivingFacility}
+                        {referral.receiverFacility?.name ??
+                          referral.receiverFacilityId}
                       </dd>
                     </div>
                   </dl>

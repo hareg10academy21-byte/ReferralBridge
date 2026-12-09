@@ -1,11 +1,11 @@
 import type {
   CreateReferralData,
-  DemoRole,
   HealthResponseDto,
   ListReferralsQuery,
   ReferralDetailResponseDto,
   ReferralDto,
   ReferralListResponseDto,
+  Role,
 } from '@referralbridge/shared';
 import { apiRequest } from '../../lib/apiClient';
 
@@ -15,7 +15,7 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponseDto> {
 
 export function fetchReferrals(
   query: ListReferralsQuery = {},
-  demoRole?: DemoRole,
+  demoRole?: Role,
   signal?: AbortSignal,
 ): Promise<ReferralListResponseDto> {
   const params = new URLSearchParams();
@@ -32,7 +32,7 @@ export function fetchReferrals(
 
 export function fetchReferralById(
   id: string,
-  demoRole?: DemoRole,
+  demoRole?: Role,
   signal?: AbortSignal,
 ): Promise<ReferralDetailResponseDto> {
   return apiRequest<ReferralDetailResponseDto>(
@@ -43,7 +43,7 @@ export function fetchReferralById(
 
 export async function createReferral(
   payload: CreateReferralData,
-  demoRole: DemoRole,
+  demoRole: Role,
 ): Promise<ReferralDto> {
   const response = await apiRequest<{ referral: ReferralDto }>('/referrals', {
     method: 'POST',

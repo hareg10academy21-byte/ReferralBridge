@@ -15,7 +15,7 @@ export function ReferralListTable({ referrals }: { referrals: ReferralDto[] }) {
             <thead className="bg-slate-50 text-xs font-semibold tracking-wide text-slate-600 uppercase">
               <tr>
                 <th scope="col" className="px-4 py-3.5">
-                  Referral Code
+                  Referral ID
                 </th>
                 <th scope="col" className="px-4 py-3.5">
                   Patient
@@ -36,7 +36,7 @@ export function ReferralListTable({ referrals }: { referrals: ReferralDto[] }) {
                   Status
                 </th>
                 <th scope="col" className="px-4 py-3.5">
-                  Submitted
+                  Created
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
                   Action
@@ -44,46 +44,55 @@ export function ReferralListTable({ referrals }: { referrals: ReferralDto[] }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {referrals.map((referral) => (
-                <tr
-                  key={referral.id}
-                  className="transition hover:bg-slate-50/75"
-                >
-                  <td className="px-4 py-3.5 font-mono text-xs font-semibold text-teal-800 whitespace-nowrap">
-                    {referral.referralCode}
-                  </td>
-                  <td className="px-4 py-3.5 font-medium text-slate-900">
-                    {referral.patientName}
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-700">
-                    {referral.requestedService}
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-600">
-                    {referral.sendingFacility}
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-600">
-                    {referral.receivingFacility}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    <UrgencyBadge urgency={referral.urgency} />
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    <StatusBadge status={referral.status} />
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-500 whitespace-nowrap tabular-nums">
-                    {formatShortDate(referral.createdAt)}
-                  </td>
-                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                    <Link
-                      to={`/referrals/${referral.id}`}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
-                    >
-                      View Details
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {referrals.map((referral) => {
+                const patientLabel =
+                  referral.patientReference?.displayName ??
+                  referral.patientReferenceId;
+                const senderLabel =
+                  referral.senderFacility?.name ?? referral.senderFacilityId;
+                const receiverLabel =
+                  referral.receiverFacility?.name ??
+                  referral.receiverFacilityId;
+
+                return (
+                  <tr
+                    key={referral.id}
+                    className="transition hover:bg-slate-50/75"
+                  >
+                    <td className="px-4 py-3.5 font-mono text-xs font-semibold text-teal-800 whitespace-nowrap">
+                      {referral.publicReferralId}
+                    </td>
+                    <td className="px-4 py-3.5 font-medium text-slate-900">
+                      {patientLabel}
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-700">
+                      {referral.requestedService}
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-600">{senderLabel}</td>
+                    <td className="px-4 py-3.5 text-slate-600">
+                      {receiverLabel}
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <UrgencyBadge urgency={referral.urgency} />
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <StatusBadge status={referral.status} />
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-500 whitespace-nowrap tabular-nums">
+                      {formatShortDate(referral.createdAt)}
+                    </td>
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <Link
+                        to={`/referrals/${referral.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
+                      >
+                        View Details
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -91,64 +100,70 @@ export function ReferralListTable({ referrals }: { referrals: ReferralDto[] }) {
 
       {/* Mobile Card List */}
       <div className="space-y-3 md:hidden">
-        {referrals.map((referral) => (
-          <div
-            key={referral.id}
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-mono text-xs font-semibold text-teal-800">
-                  {referral.referralCode}
-                </p>
-                <p className="mt-1 text-base font-semibold text-slate-900">
-                  {referral.patientName}
-                </p>
-              </div>
-              <StatusBadge status={referral.status} />
-            </div>
+        {referrals.map((referral) => {
+          const patientLabel =
+            referral.patientReference?.displayName ??
+            referral.patientReferenceId;
+          const senderLabel =
+            referral.senderFacility?.name ?? referral.senderFacilityId;
+          const receiverLabel =
+            referral.receiverFacility?.name ?? referral.receiverFacilityId;
 
-            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-              <div>
-                <dt className="text-slate-500">Service</dt>
-                <dd className="font-medium text-slate-800">
-                  {referral.requestedService}
-                </dd>
+          return (
+            <div
+              key={referral.id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-xs font-semibold text-teal-800">
+                    {referral.publicReferralId}
+                  </p>
+                  <p className="mt-1 text-base font-semibold text-slate-900">
+                    {patientLabel}
+                  </p>
+                </div>
+                <StatusBadge status={referral.status} />
               </div>
-              <div>
-                <dt className="text-slate-500">Urgency</dt>
-                <dd className="mt-0.5">
-                  <UrgencyBadge urgency={referral.urgency} />
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">From</dt>
-                <dd className="font-medium text-slate-800">
-                  {referral.sendingFacility}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">To</dt>
-                <dd className="font-medium text-slate-800">
-                  {referral.receivingFacility}
-                </dd>
-              </div>
-            </dl>
 
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-              <span className="text-xs text-slate-500">
-                {formatShortDate(referral.createdAt)}
-              </span>
-              <Link
-                to={`/referrals/${referral.id}`}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
-              >
-                View Details
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                <div>
+                  <dt className="text-slate-500">Service</dt>
+                  <dd className="font-medium text-slate-800">
+                    {referral.requestedService}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Urgency</dt>
+                  <dd className="mt-0.5">
+                    <UrgencyBadge urgency={referral.urgency} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">From</dt>
+                  <dd className="font-medium text-slate-800">{senderLabel}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">To</dt>
+                  <dd className="font-medium text-slate-800">{receiverLabel}</dd>
+                </div>
+              </dl>
+
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                <span className="text-xs text-slate-500">
+                  {formatShortDate(referral.createdAt)}
+                </span>
+                <Link
+                  to={`/referrals/${referral.id}`}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
+                >
+                  View Details
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );

@@ -5,40 +5,40 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { DEMO_ROLES, type DemoRole } from '@referralbridge/shared';
+import { ROLES, type Role } from '@referralbridge/shared';
 
 /**
- * HACKATHON DEMO ROLE CONTEXT
+ * TEMPORARY PROTOTYPE ROLE CONTEXT
  *
- * Isolates demo role selection in client state so it can be replaced cleanly
- * with real authentication and session tokens in future iterations.
+ * Isolates demo role selection in client state until RB-004 authentication
+ * replaces it with verified session tokens.
  */
 const STORAGE_KEY = 'referralbridge.demoRole';
 
 interface DemoRoleContextValue {
-  demoRole: DemoRole;
-  setDemoRole: (role: DemoRole) => void;
+  demoRole: Role;
+  setDemoRole: (role: Role) => void;
   canCreateReferral: boolean;
 }
 
 const DemoRoleContext = createContext<DemoRoleContextValue | null>(null);
 
-function readInitialRole(): DemoRole {
+function readInitialRole(): Role {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored && (DEMO_ROLES as readonly string[]).includes(stored)) {
-      return stored as DemoRole;
+    if (stored && (ROLES as readonly string[]).includes(stored)) {
+      return stored as Role;
     }
   } catch {
     // Ignore storage access errors in restricted environments
   }
-  return 'HEALTH_WORKER';
+  return 'SENDER_CLINICIAN';
 }
 
 export function DemoRoleProvider({ children }: { children: ReactNode }) {
-  const [demoRole, setDemoRoleState] = useState<DemoRole>(readInitialRole);
+  const [demoRole, setDemoRoleState] = useState<Role>(readInitialRole);
 
-  const setDemoRole = (role: DemoRole) => {
+  const setDemoRole = (role: Role) => {
     setDemoRoleState(role);
     try {
       window.localStorage.setItem(STORAGE_KEY, role);
@@ -51,7 +51,7 @@ export function DemoRoleProvider({ children }: { children: ReactNode }) {
     () => ({
       demoRole,
       setDemoRole,
-      canCreateReferral: demoRole === 'HEALTH_WORKER',
+      canCreateReferral: demoRole === 'SENDER_CLINICIAN',
     }),
     [demoRole],
   );

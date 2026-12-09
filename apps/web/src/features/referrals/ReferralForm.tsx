@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  CONSENT_STATUS_LABELS,
+  CONSENT_STATUSES,
   createReferralSchema,
-  GENDER_LABELS,
-  GENDER_OPTIONS,
+  INITIAL_REFERRAL_STATUS,
   URGENCY_LABELS,
   URGENCY_LEVELS,
   type CreateReferralData,
@@ -35,15 +36,15 @@ export function ReferralForm() {
   } = useForm<CreateReferralInput>({
     resolver: zodResolver(createReferralSchema),
     defaultValues: {
-      patientName: '',
-      patientAge: undefined,
-      gender: undefined,
-      referralReason: '',
+      patientReferenceId: '',
+      senderFacilityId: '',
+      receiverFacilityId: '',
+      requestedDepartmentId: undefined,
       requestedService: '',
       urgency: 'ROUTINE',
-      sendingFacility: '',
-      receivingFacility: '',
-      clinicalNotes: '',
+      shortReason: '',
+      safetyWarning: '',
+      consentStatus: 'RECORDED',
     },
   });
 
@@ -56,15 +57,15 @@ export function ReferralForm() {
       const saved = await createReferral(data, demoRole);
       setCreatedReferral(saved);
       reset({
-        patientName: '',
-        patientAge: undefined,
-        gender: undefined,
-        referralReason: '',
+        patientReferenceId: '',
+        senderFacilityId: '',
+        receiverFacilityId: '',
+        requestedDepartmentId: undefined,
         requestedService: '',
         urgency: 'ROUTINE',
-        sendingFacility: '',
-        receivingFacility: '',
-        clinicalNotes: '',
+        shortReason: '',
+        safetyWarning: '',
+        consentStatus: 'RECORDED',
       });
     } catch (error) {
       setSubmitError(
@@ -84,24 +85,30 @@ export function ReferralForm() {
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold text-slate-900">
-              Referral Submitted Successfully
+              Referral Created Successfully
             </h2>
             <p className="mt-1 text-sm text-slate-600">
               The referral has been recorded with initial status{' '}
-              <span className="font-semibold text-slate-900">SUBMITTED</span>{' '}
+              <span className="font-semibold text-slate-900">
+                {INITIAL_REFERRAL_STATUS}
+              </span>{' '}
               and logged in the referral timeline.
             </p>
 
             <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/70 p-4">
               <p className="text-xs font-medium tracking-wide text-emerald-800 uppercase">
-                Generated Referral Code
+                Public Referral ID
               </p>
               <p className="mt-1 font-mono text-xl font-bold tracking-tight text-emerald-950">
-                {createdReferral.referralCode}
+                {createdReferral.publicReferralId}
               </p>
               <p className="mt-1 text-xs text-emerald-900">
-                Patient: {createdReferral.patientName} · Receiving Facility:{' '}
-                {createdReferral.receivingFacility}
+                Patient Reference:{' '}
+                {createdReferral.patientReference?.displayName ??
+                  createdReferral.patientReferenceId}{' '}
+                · Receiving Facility:{' '}
+                {createdReferral.receiverFacility?.name ??
+                  createdReferral.receiverFacilityId}
               </p>
             </div>
 
@@ -123,7 +130,7 @@ export function ReferralForm() {
                 onClick={() => setCreatedReferral(null)}
                 className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
               >
-                Submit Another Referral
+                Create Another Referral
               </button>
             </div>
           </div>
@@ -146,29 +153,30 @@ export function ReferralForm() {
             />
             <div className="text-sm">
               <p className="font-semibold">
-                Health Worker demo role required to submit referrals
+                Sender Clinician role required to create referrals
               </p>
               <p className="mt-0.5 text-amber-900">
                 Current demo role is{' '}
                 <span className="font-mono font-semibold">{demoRole}</span>.
-                Switch to <span className="font-mono font-semibold">HEALTH_WORKER</span>{' '}
+                Switch to{' '}
+                <span className="font-mono font-semibold">SENDER_CLINICIAN</span>{' '}
                 to create a referral.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setDemoRole('HEALTH_WORKER')}
+            onClick={() => setDemoRole('SENDER_CLINICIAN')}
             className="shrink-0 rounded-lg bg-amber-800 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-amber-900"
           >
-            Switch to Health Worker
+            Switch to Sender Clinician
           </button>
         </div>
       )}
 
       {submitError && (
         <ErrorAlert
-          title="Could not submit referral"
+          title="Could not create referral"
           message={submitError.message}
           details={
             submitError instanceof ApiClientError
@@ -185,171 +193,136 @@ export function ReferralForm() {
       >
         <div className="border-b border-slate-200 pb-4">
           <h2 className="text-base font-semibold text-slate-900">
-            Patient & Referral Information
+            Referral Contract Information
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Fields marked with <span className="font-semibold text-rose-600">*</span>{' '}
-            are required. Enter synthetic demonstration data only.
+            Fields marked with{' '}
+            <span className="font-semibold text-rose-600">*</span> are required.
+            Use synthetic demonstration IDs only.
           </p>
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
-          <div className="md:col-span-2">
+          <div>
             <label
-              htmlFor="patientName"
+              htmlFor="patientReferenceId"
               className="block text-sm font-medium text-slate-800"
             >
-              Patient Name <span className="text-rose-600">*</span>
+              Patient Reference ID <span className="text-rose-600">*</span>
             </label>
             <input
-              id="patientName"
+              id="patientReferenceId"
               type="text"
-              placeholder="e.g., Abebe Bikila (Demo)"
-              aria-invalid={Boolean(errors.patientName)}
+              placeholder="UUID of PatientReference"
+              aria-invalid={Boolean(errors.patientReferenceId)}
               aria-describedby={
-                errors.patientName ? 'patientName-error' : undefined
+                errors.patientReferenceId
+                  ? 'patientReferenceId-error'
+                  : undefined
               }
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('patientName')}
+              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              {...register('patientReferenceId')}
             />
-            {errors.patientName && (
+            {errors.patientReferenceId && (
               <p
-                id="patientName-error"
+                id="patientReferenceId-error"
                 role="alert"
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
-                {errors.patientName.message}
+                {errors.patientReferenceId.message}
               </p>
             )}
           </div>
 
           <div>
             <label
-              htmlFor="patientAge"
+              htmlFor="consentStatus"
               className="block text-sm font-medium text-slate-800"
             >
-              Patient Age <span className="text-xs font-normal text-slate-400">(Optional)</span>
-            </label>
-            <input
-              id="patientAge"
-              type="number"
-              min={0}
-              max={130}
-              placeholder="e.g., 42"
-              aria-invalid={Boolean(errors.patientAge)}
-              aria-describedby={
-                errors.patientAge ? 'patientAge-error' : undefined
-              }
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('patientAge', {
-                setValueAs: (val) => {
-                  if (val === '' || val === null || val === undefined) {
-                    return undefined;
-                  }
-                  const parsed = Number(val);
-                  return Number.isNaN(parsed) ? Number.NaN : parsed;
-                },
-              })}
-            />
-            {errors.patientAge && (
-              <p
-                id="patientAge-error"
-                role="alert"
-                className="mt-1.5 text-xs font-medium text-rose-600"
-              >
-                {errors.patientAge.message}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="gender"
-              className="block text-sm font-medium text-slate-800"
-            >
-              Gender <span className="text-xs font-normal text-slate-400">(Optional)</span>
+              Consent Status <span className="text-rose-600">*</span>
             </label>
             <select
-              id="gender"
-              aria-invalid={Boolean(errors.gender)}
-              aria-describedby={errors.gender ? 'gender-error' : undefined}
+              id="consentStatus"
+              aria-invalid={Boolean(errors.consentStatus)}
+              aria-describedby={
+                errors.consentStatus ? 'consentStatus-error' : undefined
+              }
               className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('gender', {
-                setValueAs: (val) => (val === '' ? undefined : val),
-              })}
+              {...register('consentStatus')}
             >
-              <option value="">Not specified</option>
-              {GENDER_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {GENDER_LABELS[option]}
+              {CONSENT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {CONSENT_STATUS_LABELS[status]}
                 </option>
               ))}
             </select>
-            {errors.gender && (
+            {errors.consentStatus && (
               <p
-                id="gender-error"
+                id="consentStatus-error"
                 role="alert"
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
-                {errors.gender.message}
+                {errors.consentStatus.message}
               </p>
             )}
           </div>
 
           <div>
             <label
-              htmlFor="sendingFacility"
+              htmlFor="senderFacilityId"
               className="block text-sm font-medium text-slate-800"
             >
-              Sending Facility <span className="text-rose-600">*</span>
+              Sending Facility ID <span className="text-rose-600">*</span>
             </label>
             <input
-              id="sendingFacility"
+              id="senderFacilityId"
               type="text"
-              placeholder="e.g., Kirkos Health Center"
-              aria-invalid={Boolean(errors.sendingFacility)}
+              placeholder="UUID of sending Facility"
+              aria-invalid={Boolean(errors.senderFacilityId)}
               aria-describedby={
-                errors.sendingFacility ? 'sendingFacility-error' : undefined
+                errors.senderFacilityId ? 'senderFacilityId-error' : undefined
               }
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('sendingFacility')}
+              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              {...register('senderFacilityId')}
             />
-            {errors.sendingFacility && (
+            {errors.senderFacilityId && (
               <p
-                id="sendingFacility-error"
+                id="senderFacilityId-error"
                 role="alert"
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
-                {errors.sendingFacility.message}
+                {errors.senderFacilityId.message}
               </p>
             )}
           </div>
 
           <div>
             <label
-              htmlFor="receivingFacility"
+              htmlFor="receiverFacilityId"
               className="block text-sm font-medium text-slate-800"
             >
-              Receiving Facility <span className="text-rose-600">*</span>
+              Receiving Facility ID <span className="text-rose-600">*</span>
             </label>
             <input
-              id="receivingFacility"
+              id="receiverFacilityId"
               type="text"
-              placeholder="e.g., Tikur Anbessa Specialized Hospital"
-              aria-invalid={Boolean(errors.receivingFacility)}
+              placeholder="UUID of receiving Facility"
+              aria-invalid={Boolean(errors.receiverFacilityId)}
               aria-describedby={
-                errors.receivingFacility ? 'receivingFacility-error' : undefined
+                errors.receiverFacilityId
+                  ? 'receiverFacilityId-error'
+                  : undefined
               }
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('receivingFacility')}
+              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              {...register('receiverFacilityId')}
             />
-            {errors.receivingFacility && (
+            {errors.receiverFacilityId && (
               <p
-                id="receivingFacility-error"
+                id="receiverFacilityId-error"
                 role="alert"
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
-                {errors.receivingFacility.message}
+                {errors.receiverFacilityId.message}
               </p>
             )}
           </div>
@@ -364,7 +337,7 @@ export function ReferralForm() {
             <input
               id="requestedService"
               type="text"
-              placeholder="e.g., Cardiology Consultation / Echo"
+              placeholder="e.g., Complete Blood Count / Laboratory"
               aria-invalid={Boolean(errors.requestedService)}
               aria-describedby={
                 errors.requestedService ? 'requestedService-error' : undefined
@@ -416,61 +389,61 @@ export function ReferralForm() {
 
           <div className="md:col-span-2">
             <label
-              htmlFor="referralReason"
+              htmlFor="shortReason"
               className="block text-sm font-medium text-slate-800"
             >
-              Referral Reason <span className="text-rose-600">*</span>
+              Short Referral Reason <span className="text-rose-600">*</span>
             </label>
             <textarea
-              id="referralReason"
+              id="shortReason"
               rows={3}
-              placeholder="Summarize primary clinical reason for referral..."
-              aria-invalid={Boolean(errors.referralReason)}
+              placeholder="Concise reason for referral..."
+              aria-invalid={Boolean(errors.shortReason)}
               aria-describedby={
-                errors.referralReason ? 'referralReason-error' : undefined
+                errors.shortReason ? 'shortReason-error' : undefined
               }
               className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('referralReason')}
+              {...register('shortReason')}
             />
-            {errors.referralReason && (
+            {errors.shortReason && (
               <p
-                id="referralReason-error"
+                id="shortReason-error"
                 role="alert"
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
-                {errors.referralReason.message}
+                {errors.shortReason.message}
               </p>
             )}
           </div>
 
           <div className="md:col-span-2">
             <label
-              htmlFor="clinicalNotes"
+              htmlFor="safetyWarning"
               className="block text-sm font-medium text-slate-800"
             >
-              Additional Notes{' '}
+              Safety Warning{' '}
               <span className="text-xs font-normal text-slate-400">
-                (Optional · synthetic demo data only)
+                (Optional)
               </span>
             </label>
-            <textarea
-              id="clinicalNotes"
-              rows={3}
-              placeholder="Optional vitals summary, prior labs, or transport notes..."
-              aria-invalid={Boolean(errors.clinicalNotes)}
+            <input
+              id="safetyWarning"
+              type="text"
+              placeholder="Optional alert or precaution..."
+              aria-invalid={Boolean(errors.safetyWarning)}
               aria-describedby={
-                errors.clinicalNotes ? 'clinicalNotes-error' : undefined
+                errors.safetyWarning ? 'safetyWarning-error' : undefined
               }
               className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('clinicalNotes')}
+              {...register('safetyWarning')}
             />
-            {errors.clinicalNotes && (
+            {errors.safetyWarning && (
               <p
-                id="clinicalNotes-error"
+                id="safetyWarning-error"
                 role="alert"
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
-                {errors.clinicalNotes.message}
+                {errors.safetyWarning.message}
               </p>
             )}
           </div>

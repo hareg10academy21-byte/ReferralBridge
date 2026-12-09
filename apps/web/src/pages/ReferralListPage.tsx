@@ -75,7 +75,7 @@ export function ReferralListPage() {
             Referrals
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Browse, search, and inspect submitted patient referrals.
+            Browse, search, and inspect patient referrals.
           </p>
         </div>
 

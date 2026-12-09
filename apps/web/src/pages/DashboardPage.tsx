@@ -19,7 +19,8 @@ import { ApiClientError } from '../lib/apiClient';
 
 const EMPTY_SUMMARY: ReferralSummaryDto = {
   total: 0,
-  submitted: 0,
+  draft: 0,
+  sent: 0,
   accepted: 0,
   completed: 0,
 };
@@ -100,8 +101,8 @@ export function DashboardPage() {
             loading={loading}
           />
           <SummaryCard
-            title="Submitted"
-            value={summary.submitted}
+            title="Sent"
+            value={summary.sent}
             subtitle="Awaiting hospital review"
             icon={Send}
             tone="sky"
@@ -152,11 +153,11 @@ export function DashboardPage() {
         ) : !error && referrals.length === 0 ? (
           <EmptyState
             icon={Clock3}
-            title="No referrals submitted yet"
+            title="No referrals recorded yet"
             description={
               canCreateReferral
                 ? 'Create the first patient referral to start tracking coordination across facilities.'
-                : 'No referrals exist in the database yet. Switch to Health Worker to submit the first referral.'
+                : 'No referrals exist in the database yet. Switch to Sender Clinician to create a referral.'
             }
             action={
               <Link

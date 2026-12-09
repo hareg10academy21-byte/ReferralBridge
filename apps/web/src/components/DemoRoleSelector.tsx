@@ -1,8 +1,4 @@
-import {
-  DEMO_ROLE_LABELS,
-  DEMO_ROLES,
-  type DemoRole,
-} from '@referralbridge/shared';
+import { ROLE_LABELS, ROLES, type Role } from '@referralbridge/shared';
 import { UserCog } from 'lucide-react';
 import { useDemoRole } from '../hooks/useDemoRole';
 
@@ -22,12 +18,12 @@ export function DemoRoleSelector() {
         id="demo-role-select"
         aria-label="Active demo role"
         value={demoRole}
-        onChange={(e) => setDemoRole(e.target.value as DemoRole)}
+        onChange={(e) => setDemoRole(e.target.value as Role)}
         className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 shadow-xs transition focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none sm:text-sm"
       >
-        {DEMO_ROLES.map((role) => (
+        {ROLES.map((role) => (
           <option key={role} value={role}>
-            {DEMO_ROLE_LABELS[role]}
+            {ROLE_LABELS[role]}
           </option>
         ))}
       </select>
