@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
-import type { HealthResponseDto } from '@referralbridge/shared';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { ROLE_LABELS, type HealthResponseDto } from '@referralbridge/shared';
 import {
   Activity,
   FilePlus2,
   FolderKanban,
   LayoutDashboard,
+  LogOut,
   Menu,
+  ShieldCheck,
   X,
 } from 'lucide-react';
-import { DemoRoleSelector } from '../components/DemoRoleSelector';
 import { fetchHealth } from '../features/referrals/api';
-import { useDemoRole } from '../hooks/useDemoRole';
+import { useAuth } from '../hooks/useAuth';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -23,7 +24,9 @@ export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponseDto | null>(null);
   const [healthError, setHealthError] = useState(false);
-  const { canCreateReferral } = useDemoRole();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const { user, canCreateReferral, logout } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,6 +42,17 @@ export function AppLayout() {
 
     return () => controller.abort();
   }, []);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   const dbStatusBadge = (() => {
     if (healthError) {
@@ -139,7 +153,7 @@ export function AppLayout() {
                 </span>
                 {item.to === '/referrals/new' && !canCreateReferral && (
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                    HW
+                    Clinician
                   </span>
                 )}
               </NavLink>
@@ -147,18 +161,25 @@ export function AppLayout() {
           })}
         </nav>
 
-        <div className="border-t border-slate-200 p-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-semibold tracking-wide text-slate-700 uppercase">
-              Hackathon Demo Mode
-            </p>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              Role switching simulates facility actors via{' '}
-              <code className="font-mono text-[11px]">x-demo-role</code> and is
-              not production authentication.
-            </p>
+        {user && (
+          <div className="border-t border-slate-200 p-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-teal-800 uppercase">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Authenticated Session
+              </div>
+              <p className="mt-1.5 truncate text-sm font-semibold text-slate-900">
+                {user.fullName}
+              </p>
+              <p className="text-xs font-medium text-slate-600">
+                {ROLE_LABELS[user.role] ?? user.role}
+              </p>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
+                {user.email}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
       </aside>
 
       {/* Main Content Wrapper */}
@@ -184,7 +205,27 @@ export function AppLayout() {
             </span>
           </div>
 
-          <DemoRoleSelector />
+          {user && (
+            <div className="flex items-center gap-3">
+              <div className="hidden text-right sm:block">
+                <p className="text-xs font-semibold text-slate-900">
+                  {user.fullName}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {ROLE_LABELS[user.role] ?? user.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                disabled={loggingOut}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                {loggingOut ? 'Signing out...' : 'Sign out'}
+              </button>
+            </div>
+          )}
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-8">

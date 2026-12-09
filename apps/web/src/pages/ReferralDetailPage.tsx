@@ -7,13 +7,11 @@ import { StatusBadge } from '../components/StatusBadge';
 import { UrgencyBadge } from '../components/UrgencyBadge';
 import { fetchReferralById } from '../features/referrals/api';
 import { ReferralEventTimeline } from '../features/referrals/ReferralEventTimeline';
-import { useDemoRole } from '../hooks/useDemoRole';
 import { ApiClientError } from '../lib/apiClient';
 import { formatDateTime } from '../lib/format';
 
 export function ReferralDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { demoRole } = useDemoRole();
   const [referral, setReferral] = useState<ReferralDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | Error | null>(null);
@@ -24,7 +22,7 @@ export function ReferralDetailPage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetchReferralById(id, demoRole, signal);
+        const res = await fetchReferralById(id, signal);
         setReferral(res.referral);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -37,7 +35,7 @@ export function ReferralDetailPage() {
         setLoading(false);
       }
     },
-    [demoRole, id],
+    [id],
   );
 
   useEffect(() => {

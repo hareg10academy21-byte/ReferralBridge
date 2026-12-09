@@ -14,11 +14,9 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { fetchReferrals } from '../features/referrals/api';
 import { ReferralListTable } from '../features/referrals/ReferralListTable';
-import { useDemoRole } from '../hooks/useDemoRole';
 import { ApiClientError } from '../lib/apiClient';
 
 export function ReferralListPage() {
-  const { demoRole } = useDemoRole();
   const [referrals, setReferrals] = useState<ReferralDto[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<ReferralStatus | ''>('');
@@ -37,7 +35,6 @@ export function ReferralListPage() {
             status: status || undefined,
             urgency: urgency || undefined,
           },
-          demoRole,
           signal,
         );
         setReferrals(result.referrals);
@@ -50,7 +47,7 @@ export function ReferralListPage() {
         setLoading(false);
       }
     },
-    [demoRole, search, status, urgency],
+    [search, status, urgency],
   );
 
   useEffect(() => {

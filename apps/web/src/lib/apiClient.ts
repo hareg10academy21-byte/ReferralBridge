@@ -1,9 +1,4 @@
-import {
-  DEMO_ROLE_HEADER,
-  type ApiErrorDetail,
-  type ApiErrorResponse,
-  type Role,
-} from '@referralbridge/shared';
+import type { ApiErrorDetail, ApiErrorResponse } from '@referralbridge/shared';
 
 export class ApiClientError extends Error {
   public readonly status: number;
@@ -35,7 +30,6 @@ function getApiBaseUrl(): string {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
-  demoRole?: Role;
   signal?: AbortSignal;
 }
 
@@ -51,15 +45,13 @@ export async function apiRequest<T>(
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  if (options.demoRole) {
-    headers[DEMO_ROLE_HEADER] = options.demoRole;
-  }
 
   let response: Response;
   try {
     response = await fetch(url, {
       method: options.method ?? 'GET',
       headers,
+      credentials: 'include',
       body:
         options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal,

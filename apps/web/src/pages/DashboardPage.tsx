@@ -14,7 +14,7 @@ import { ErrorAlert } from '../components/ErrorAlert';
 import { SummaryCard } from '../components/SummaryCard';
 import { fetchReferrals } from '../features/referrals/api';
 import { ReferralListTable } from '../features/referrals/ReferralListTable';
-import { useDemoRole } from '../hooks/useDemoRole';
+import { useAuth } from '../hooks/useAuth';
 import { ApiClientError } from '../lib/apiClient';
 
 const EMPTY_SUMMARY: ReferralSummaryDto = {
@@ -26,33 +26,30 @@ const EMPTY_SUMMARY: ReferralSummaryDto = {
 };
 
 export function DashboardPage() {
-  const { demoRole, canCreateReferral } = useDemoRole();
+  const { canCreateReferral } = useAuth();
   const [referrals, setReferrals] = useState<ReferralDto[]>([]);
   const [summary, setSummary] = useState<ReferralSummaryDto>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiClientError | Error | null>(null);
 
-  const loadData = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await fetchReferrals({}, demoRole, signal);
-        setReferrals(data.referrals);
-        setSummary(data.summary);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setError(
-          err instanceof Error
-            ? err
-            : new Error('Failed to load referral overview.'),
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [demoRole],
-  );
+  const loadData = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchReferrals({}, signal);
+      setReferrals(data.referrals);
+      setSummary(data.summary);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setError(
+        err instanceof Error
+          ? err
+          : new Error('Failed to load referral overview.'),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -157,16 +154,18 @@ export function DashboardPage() {
             description={
               canCreateReferral
                 ? 'Create the first patient referral to start tracking coordination across facilities.'
-                : 'No referrals exist in the database yet. Switch to Sender Clinician to create a referral.'
+                : 'No referrals exist in your facility scope yet.'
             }
             action={
-              <Link
-                to="/referrals/new"
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-800"
-              >
-                <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                Create First Referral
-              </Link>
+              canCreateReferral ? (
+                <Link
+                  to="/referrals/new"
+                  className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-800"
+                >
+                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                  Create First Referral
+                </Link>
+              ) : undefined
             }
           />
         ) : referrals.length > 0 ? (

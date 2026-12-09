@@ -6,6 +6,7 @@ import {
   CONSENT_STATUSES,
   createReferralSchema,
   INITIAL_REFERRAL_STATUS,
+  ROLE_LABELS,
   URGENCY_LABELS,
   URGENCY_LEVELS,
   type CreateReferralData,
@@ -15,12 +16,12 @@ import {
 import { CheckCircle2, Loader2, Send, ShieldAlert } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { ErrorAlert } from '../../components/ErrorAlert';
-import { useDemoRole } from '../../hooks/useDemoRole';
+import { useAuth } from '../../hooks/useAuth';
 import { ApiClientError } from '../../lib/apiClient';
 import { createReferral } from './api';
 
 export function ReferralForm() {
-  const { demoRole, canCreateReferral, setDemoRole } = useDemoRole();
+  const { user, canCreateReferral } = useAuth();
   const [submitError, setSubmitError] = useState<ApiClientError | Error | null>(
     null,
   );
@@ -37,7 +38,6 @@ export function ReferralForm() {
     resolver: zodResolver(createReferralSchema),
     defaultValues: {
       patientReferenceId: '',
-      senderFacilityId: '',
       receiverFacilityId: '',
       requestedDepartmentId: undefined,
       requestedService: '',
@@ -54,11 +54,10 @@ export function ReferralForm() {
 
     try {
       const data: CreateReferralData = createReferralSchema.parse(rawValues);
-      const saved = await createReferral(data, demoRole);
+      const saved = await createReferral(data);
       setCreatedReferral(saved);
       reset({
         patientReferenceId: '',
-        senderFacilityId: '',
         receiverFacilityId: '',
         requestedDepartmentId: undefined,
         requestedService: '',
@@ -144,33 +143,24 @@ export function ReferralForm() {
       {!canCreateReferral && (
         <div
           role="status"
-          className="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:flex-row sm:items-center"
+          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950"
         >
-          <div className="flex items-start gap-3">
-            <ShieldAlert
-              className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
-              aria-hidden="true"
-            />
-            <div className="text-sm">
-              <p className="font-semibold">
-                Sender Clinician role required to create referrals
-              </p>
-              <p className="mt-0.5 text-amber-900">
-                Current demo role is{' '}
-                <span className="font-mono font-semibold">{demoRole}</span>.
-                Switch to{' '}
-                <span className="font-mono font-semibold">SENDER_CLINICIAN</span>{' '}
-                to create a referral.
-              </p>
-            </div>
+          <ShieldAlert
+            className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
+            aria-hidden="true"
+          />
+          <div className="text-sm">
+            <p className="font-semibold">
+              Sender Clinician role required to create referrals
+            </p>
+            <p className="mt-0.5 text-amber-900">
+              Your authenticated role is{' '}
+              <span className="font-semibold">
+                {user ? ROLE_LABELS[user.role] : 'Unknown'}
+              </span>
+              . Only Sender Clinician accounts can create referrals.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setDemoRole('SENDER_CLINICIAN')}
-            className="shrink-0 rounded-lg bg-amber-800 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-amber-900"
-          >
-            Switch to Sender Clinician
-          </button>
         </div>
       )}
 
@@ -198,7 +188,8 @@ export function ReferralForm() {
           <p className="mt-1 text-xs text-slate-500">
             Fields marked with{' '}
             <span className="font-semibold text-rose-600">*</span> are required.
-            Use synthetic demonstration IDs only.
+            Sending facility is enforced server-side from your authenticated
+            account.
           </p>
         </div>
 
@@ -263,35 +254,6 @@ export function ReferralForm() {
                 className="mt-1.5 text-xs font-medium text-rose-600"
               >
                 {errors.consentStatus.message}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="senderFacilityId"
-              className="block text-sm font-medium text-slate-800"
-            >
-              Sending Facility ID <span className="text-rose-600">*</span>
-            </label>
-            <input
-              id="senderFacilityId"
-              type="text"
-              placeholder="UUID of sending Facility"
-              aria-invalid={Boolean(errors.senderFacilityId)}
-              aria-describedby={
-                errors.senderFacilityId ? 'senderFacilityId-error' : undefined
-              }
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
-              {...register('senderFacilityId')}
-            />
-            {errors.senderFacilityId && (
-              <p
-                id="senderFacilityId-error"
-                role="alert"
-                className="mt-1.5 text-xs font-medium text-rose-600"
-              >
-                {errors.senderFacilityId.message}
               </p>
             )}
           </div>
