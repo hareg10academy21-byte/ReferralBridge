@@ -28,7 +28,7 @@ referralsRouter.get(
 
 referralsRouter.post(
   '/',
-  requireDemoRole('HEALTH_WORKER'),
+  requireDemoRole('SENDER_CLINICIAN'),
   validateRequest({ body: createReferralSchema }),
   createReferralHandler,
 );

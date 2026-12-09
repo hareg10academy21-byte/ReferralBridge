@@ -1,7 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type {
   CreateReferralData,
-  DemoRole,
   ListReferralsQuery,
   ReferralDetailResponseDto,
   ReferralDto,
@@ -22,17 +21,17 @@ export class ReferralService {
 
   async createReferral(
     data: CreateReferralData,
-    actorRole: DemoRole,
+    createdBy: string,
   ): Promise<ReferralDto> {
     const maxAttempts = 3;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      const referralCode = this.codeGenerator();
+      const publicReferralId = this.codeGenerator();
       try {
         return await this.repository.createWithInitialEvent({
           data,
-          referralCode,
-          actorRole,
+          publicReferralId,
+          createdBy,
         });
       } catch (error) {
         const isUniqueCodeCollision =
@@ -45,7 +44,7 @@ export class ReferralService {
       }
     }
 
-    throw new Error('Failed to generate a unique referral code.');
+    throw new Error('Failed to generate a unique referral ID.');
   }
 
   async listReferrals(

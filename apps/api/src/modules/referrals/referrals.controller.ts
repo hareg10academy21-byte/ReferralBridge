@@ -3,6 +3,7 @@ import type {
   CreateReferralData,
   ListReferralsQuery,
 } from '@referralbridge/shared';
+import { DEMO_SEED_IDS } from '../../db/demoSeed.js';
 import { referralService } from './referrals.service.js';
 
 export async function createReferralHandler(
@@ -12,8 +13,8 @@ export async function createReferralHandler(
 ): Promise<void> {
   try {
     const payload = req.body as CreateReferralData;
-    const actorRole = req.demoRole ?? 'HEALTH_WORKER';
-    const referral = await referralService.createReferral(payload, actorRole);
+    const actorUserId = DEMO_SEED_IDS.users.nurseHana;
+    const referral = await referralService.createReferral(payload, actorUserId);
     res.status(201).json({ referral });
   } catch (error) {
     next(error);
