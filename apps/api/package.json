@@ -12,7 +12,9 @@
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy"
+    "prisma:deploy": "prisma migrate deploy",
+    "prisma:seed": "tsx prisma/seed.ts",
+    "demo:reset": "tsx prisma/resetDemo.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",

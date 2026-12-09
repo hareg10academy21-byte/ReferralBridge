@@ -15,8 +15,11 @@
     "test": "npm run test --workspace=@referralbridge/shared && npm run test --workspace=@referralbridge/api && npm run test --workspace=@referralbridge/web",
     "typecheck": "npm run typecheck --workspace=@referralbridge/shared && npm run typecheck --workspace=@referralbridge/api && npm run typecheck --workspace=@referralbridge/web",
     "prisma:generate": "npm run prisma:generate --workspace=@referralbridge/api",
+    "prisma:validate": "npx prisma validate --schema=apps/api/prisma/schema.prisma",
     "prisma:migrate": "npm run prisma:migrate --workspace=@referralbridge/api",
-    "prisma:deploy": "npm run prisma:deploy --workspace=@referralbridge/api"
+    "prisma:deploy": "npm run prisma:deploy --workspace=@referralbridge/api",
+    "prisma:seed": "npm run prisma:seed --workspace=@referralbridge/api",
+    "demo:reset": "npm run demo:reset --workspace=@referralbridge/api --"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
