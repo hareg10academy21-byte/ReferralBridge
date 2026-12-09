@@ -25,6 +25,12 @@ export class BadRequestError extends AppError {
   }
 }
 
+export class UnauthorizedError extends AppError {
+  constructor(message: string, code = 'UNAUTHORIZED') {
+    super(401, code, message);
+  }
+}
+
 export class ForbiddenError extends AppError {
   constructor(message: string, code = 'FORBIDDEN') {
     super(403, code, message);
@@ -34,6 +40,12 @@ export class ForbiddenError extends AppError {
 export class NotFoundError extends AppError {
   constructor(message: string, code = 'NOT_FOUND') {
     super(404, code, message);
+  }
+}
+
+export class TooManyRequestsError extends AppError {
+  constructor(message: string, code = 'TOO_MANY_REQUESTS') {
+    super(429, code, message);
   }
 }
 
