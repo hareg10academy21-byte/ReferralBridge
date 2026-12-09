@@ -3,7 +3,7 @@ import type {
   CreateReferralData,
   ListReferralsQuery,
 } from '@referralbridge/shared';
-import { DEMO_SEED_IDS } from '../../db/demoSeed.js';
+import { getAuthenticatedUser } from '../../middleware/auth.js';
 import { referralService } from './referrals.service.js';
 
 export async function createReferralHandler(
@@ -12,9 +12,9 @@ export async function createReferralHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const authUser = getAuthenticatedUser(req);
     const payload = req.body as CreateReferralData;
-    const actorUserId = DEMO_SEED_IDS.users.nurseHana;
-    const referral = await referralService.createReferral(payload, actorUserId);
+    const referral = await referralService.createReferral(payload, authUser);
     res.status(201).json({ referral });
   } catch (error) {
     next(error);
@@ -27,8 +27,9 @@ export async function listReferralsHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const authUser = getAuthenticatedUser(req);
     const query = req.query as ListReferralsQuery;
-    const result = await referralService.listReferrals(query);
+    const result = await referralService.listReferrals(query, authUser);
     res.status(200).json(result);
   } catch (error) {
     next(error);
@@ -41,7 +42,11 @@ export async function getReferralByIdHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const result = await referralService.getReferralById(req.params.id);
+    const authUser = getAuthenticatedUser(req);
+    const result = await referralService.getReferralById(
+      req.params.id,
+      authUser,
+    );
     res.status(200).json(result);
   } catch (error) {
     next(error);

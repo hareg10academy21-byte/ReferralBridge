@@ -4,7 +4,7 @@ import {
   listReferralsQuerySchema,
   referralIdParamSchema,
 } from '@referralbridge/shared';
-import { requireDemoRole } from '../../middleware/demoRole.js';
+import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createReferralHandler,
@@ -16,19 +16,22 @@ export const referralsRouter = Router();
 
 referralsRouter.get(
   '/',
+  requireAuth,
   validateRequest({ query: listReferralsQuerySchema }),
   listReferralsHandler,
 );
 
 referralsRouter.get(
   '/:id',
+  requireAuth,
   validateRequest({ params: referralIdParamSchema }),
   getReferralByIdHandler,
 );
 
 referralsRouter.post(
   '/',
-  requireDemoRole('SENDER_CLINICIAN'),
+  requireAuth,
+  requireRole('SENDER_CLINICIAN'),
   validateRequest({ body: createReferralSchema }),
   createReferralHandler,
 );

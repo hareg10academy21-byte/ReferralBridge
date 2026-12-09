@@ -20,6 +20,11 @@ import type {
 } from '@prisma/client';
 import { getPrismaClient } from '../../config/prisma.js';
 
+export interface ReferralAccessScope {
+  facilityId: string;
+  departmentId?: string;
+}
+
 type ReferralWithRelations = Referral & {
   patientReference?: PatientReference;
   senderFacility?: Facility;
@@ -141,10 +146,14 @@ function serializeReferral(record: ReferralWithRelations): ReferralDto {
 export interface ReferralRepository {
   createWithInitialEvent(params: {
     data: CreateReferralData;
+    senderFacilityId: string;
     publicReferralId: string;
     createdBy: string;
   }): Promise<ReferralDto>;
-  findAllAndSummarize(query: ListReferralsQuery): Promise<{
+  findAllAndSummarize(
+    query: ListReferralsQuery,
+    scope: ReferralAccessScope,
+  ): Promise<{
     referrals: ReferralDto[];
     summary: ReferralSummaryDto;
   }>;
@@ -154,18 +163,19 @@ export interface ReferralRepository {
 export class PrismaReferralRepository implements ReferralRepository {
   async createWithInitialEvent(params: {
     data: CreateReferralData;
+    senderFacilityId: string;
     publicReferralId: string;
     createdBy: string;
   }): Promise<ReferralDto> {
     const prisma = getPrismaClient();
-    const { data, publicReferralId, createdBy } = params;
+    const { data, senderFacilityId, publicReferralId, createdBy } = params;
 
     const created = await prisma.$transaction(async (tx) => {
       const referral = await tx.referral.create({
         data: {
           publicReferralId,
           patientReferenceId: data.patientReferenceId,
-          senderFacilityId: data.senderFacilityId,
+          senderFacilityId,
           receiverFacilityId: data.receiverFacilityId,
           requestedDepartmentId: data.requestedDepartmentId ?? null,
           requestedService: data.requestedService,
@@ -207,41 +217,61 @@ export class PrismaReferralRepository implements ReferralRepository {
     return serializeReferral(created);
   }
 
-  async findAllAndSummarize(query: ListReferralsQuery): Promise<{
+  async findAllAndSummarize(
+    query: ListReferralsQuery,
+    scope: ReferralAccessScope,
+  ): Promise<{
     referrals: ReferralDto[];
     summary: ReferralSummaryDto;
   }> {
     const prisma = getPrismaClient();
 
-    const where: Prisma.ReferralWhereInput = {};
+    const scopeWhere: Prisma.ReferralWhereInput = scope.departmentId
+      ? {
+          receiverFacilityId: scope.facilityId,
+          requestedDepartmentId: scope.departmentId,
+        }
+      : {
+          OR: [
+            { senderFacilityId: scope.facilityId },
+            { receiverFacilityId: scope.facilityId },
+          ],
+        };
+
+    const filterConditions: Prisma.ReferralWhereInput[] = [scopeWhere];
+
     if (query.status) {
-      where.status = query.status;
+      filterConditions.push({ status: query.status });
     }
     if (query.urgency) {
-      where.urgency = query.urgency;
+      filterConditions.push({ urgency: query.urgency });
     }
     if (query.search) {
-      where.OR = [
-        { publicReferralId: { contains: query.search, mode: 'insensitive' } },
-        { requestedService: { contains: query.search, mode: 'insensitive' } },
-        { shortReason: { contains: query.search, mode: 'insensitive' } },
-        {
-          patientReference: {
-            displayName: { contains: query.search, mode: 'insensitive' },
+      filterConditions.push({
+        OR: [
+          { publicReferralId: { contains: query.search, mode: 'insensitive' } },
+          { requestedService: { contains: query.search, mode: 'insensitive' } },
+          { shortReason: { contains: query.search, mode: 'insensitive' } },
+          {
+            patientReference: {
+              displayName: { contains: query.search, mode: 'insensitive' },
+            },
           },
-        },
-        {
-          senderFacility: {
-            name: { contains: query.search, mode: 'insensitive' },
+          {
+            senderFacility: {
+              name: { contains: query.search, mode: 'insensitive' },
+            },
           },
-        },
-        {
-          receiverFacility: {
-            name: { contains: query.search, mode: 'insensitive' },
+          {
+            receiverFacility: {
+              name: { contains: query.search, mode: 'insensitive' },
+            },
           },
-        },
-      ];
+        ],
+      });
     }
+
+    const where: Prisma.ReferralWhereInput = { AND: filterConditions };
 
     const [records, statusGroups] = await Promise.all([
       prisma.referral.findMany({
@@ -256,6 +286,7 @@ export class PrismaReferralRepository implements ReferralRepository {
       }),
       prisma.referral.groupBy({
         by: ['status'],
+        where: scopeWhere,
         _count: { _all: true },
       }),
     ]);
